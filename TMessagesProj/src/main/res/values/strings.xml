@@ -11728,4 +11728,8 @@
     <string name="Folder42HistorySavedPartial">Saved %1$d messages. The history may be incomplete; check your connection.</string>
     <string name="Folder42RemoveChatTitle">Remove conversation from archive?</string>
     <string name="Folder42RemoveChatMessage">Saved messages from this conversation will also be deleted.</string>
+    <string name="PotuzhnoGramGiftFeedTitle">Gift history</string>
+    <string name="PotuzhnoGramGiftFeedEmpty">No gifts have been received yet.</string>
+    <string name="PotuzhnoGramGiftItem">Gift</string>
+    <string name="PotuzhnoGramGiftValue">Value: %1$s Stars</string>
 </resources>
