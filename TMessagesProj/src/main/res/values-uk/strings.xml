@@ -319,4 +319,10 @@
     <string name="Folder42RetentionDays">Термін зберігання: %1$s</string>
     <string name="Folder42LoadingHistory">Завантажую історію листування…</string>
     <string name="Folder42TelegramLabel">месенджер</string>
+    <string name="Folder42RetentionForever">Безстроково</string>
+    <string name="Folder42RetentionDayCount">%1$d днів</string>
+    <string name="Folder42HistorySaved">Збережено історію листування: %1$d повідомлень.</string>
+    <string name="Folder42HistorySavedPartial">Збережено %1$d повідомлень. Історія може бути неповною — перевір підключення.</string>
+    <string name="Folder42RemoveChatTitle">Вилучити листування з архіву?</string>
+    <string name="Folder42RemoveChatMessage">Збережені повідомлення цього листування також буде видалено.</string>
 </resources>
