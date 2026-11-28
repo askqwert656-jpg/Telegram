@@ -28,6 +28,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ProfileActivity;
 import org.telegram.ui.Components.LayoutHelper;
 
 import java.io.File;
@@ -103,11 +104,28 @@ public class Folder42ChatActivity extends BaseFragment {
         root.addView(tabs, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.TOP));
         updateTabs();
 
+        TextView profileButton = new TextView(context);
+        profileButton.setText(chatId.startsWith("-") ? "Открыть профиль / информацию о чате  ›" : "Открыть профиль собеседника  ›");
+        profileButton.setTextSize(14);
+        profileButton.setGravity(Gravity.CENTER_VERTICAL);
+        profileButton.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
+        profileButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        profileButton.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        profileButton.setClickable(true);
+        profileButton.setOnClickListener(v -> {
+            try {
+                presentFragment(ProfileActivity.of(Long.parseLong(chatId)));
+            } catch (Exception e) {
+                android.widget.Toast.makeText(context, "Не удалось открыть профиль собеседника", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+        root.addView(profileButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP, 0, 44, 0, 0));
+
         messageList = new RecyclerView(context);
         messageList.setLayoutManager(new LinearLayoutManager(context));
         adapter = new MessageAdapter();
         messageList.setAdapter(adapter);
-        root.addView(messageList, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0, 44, 0, 0));
+        root.addView(messageList, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0, 84, 0, 0));
 
         emptyView = new TextView(context);
         emptyView.setText("Здесь пока нет сохранённых удалений или изменений.");
