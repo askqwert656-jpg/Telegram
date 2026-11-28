@@ -193,13 +193,17 @@ public final class Folder42ArchiveManager {
         executor.execute(() -> {
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
             Map<Integer, Future<String>> mediaTasks = new HashMap<>();
-            ExecutorService mediaExecutor = Executors.newFixedThreadPool(3);
+            ExecutorService mediaExecutor = Executors.newFixedThreadPool(4);
             try {
                 for (TLRPC.Message message : messages) {
                     if (message == null || message.id == 0 || MessageObject.getMedia(message) == null) continue;
                     mediaTasks.put(message.id, mediaExecutor.submit(() -> archiveMessageMedia(account, dialogId, message)));
                 }
-                long mediaDeadline = System.currentTimeMillis() + 90000;
+                // Give large conversations proportionally more time to download attachments,
+                // while keeping a hard upper bound so a stalled network cannot hang the archive forever.
+                long mediaWaitMs = Math.min(TimeUnit.MINUTES.toMillis(10),
+                        Math.max(TimeUnit.SECONDS.toMillis(90), mediaTasks.size() * TimeUnit.SECONDS.toMillis(15)));
+                long mediaDeadline = System.currentTimeMillis() + mediaWaitMs;
                 Map<Integer, String> mediaFiles = new HashMap<>();
                 for (Map.Entry<Integer, Future<String>> entry : mediaTasks.entrySet()) {
                     long remaining = mediaDeadline - System.currentTimeMillis();
