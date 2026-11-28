@@ -287,6 +287,13 @@ public class Folder42ChatActivity extends BaseFragment {
             body.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             bubble.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            TextView media = new TextView(parent.getContext());
+            media.setTextSize(13);
+            media.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+            LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mediaParams.topMargin = AndroidUtilities.dp(5);
+            bubble.addView(media, mediaParams);
+
             TextView meta = new TextView(parent.getContext());
             meta.setTextSize(11);
             meta.setGravity(Gravity.RIGHT);
@@ -296,7 +303,7 @@ public class Folder42ChatActivity extends BaseFragment {
             bubble.addView(meta, metaParams);
 
             row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new MessageHolder(row, bubble, body, meta);
+            return new MessageHolder(row, bubble, body, media, meta);
         }
 
         @Override
@@ -304,7 +311,23 @@ public class Folder42ChatActivity extends BaseFragment {
             ArchivedMessageEntity message = messages.get(position);
             boolean outgoing = message.senderId == UserConfig.getInstance(currentAccount).clientUserId;
             holder.row.setGravity((outgoing ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
-            holder.body.setText(message.text == null || message.text.isEmpty() ? LocaleController.getString("Folder42MessageWithoutText", R.string.Folder42MessageWithoutText) : message.text);
+            boolean hasText = message.text != null && !message.text.trim().isEmpty() && !message.text.startsWith("Вложение:");
+            holder.body.setText(hasText ? message.text : "");
+            holder.body.setVisibility(hasText ? View.VISIBLE : View.GONE);
+            String mediaPath = getArchivedMediaPath(message.mediaMetadata);
+            if (mediaPath != null) {
+                holder.media.setText(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment));
+                holder.media.setVisibility(View.VISIBLE);
+                holder.media.setOnClickListener(v -> openArchivedMedia(getParentActivity(), mediaPath));
+            } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
+                holder.media.setText(LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded));
+                holder.media.setVisibility(View.VISIBLE);
+                holder.media.setOnClickListener(null);
+            } else {
+                holder.media.setText("");
+                holder.media.setVisibility(View.GONE);
+                holder.media.setOnClickListener(null);
+            }
             String date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(message.date * 1000L));
             String state;
             if (message.archiveType == 1) {
@@ -335,12 +358,14 @@ public class Folder42ChatActivity extends BaseFragment {
         final LinearLayout row;
         final LinearLayout bubble;
         final TextView body;
+        final TextView media;
         final TextView meta;
-        MessageHolder(View itemView, LinearLayout bubble, TextView body, TextView meta) {
+        MessageHolder(View itemView, LinearLayout bubble, TextView body, TextView media, TextView meta) {
             super(itemView);
             this.row = (LinearLayout) itemView;
             this.bubble = bubble;
             this.body = body;
+            this.media = media;
             this.meta = meta;
         }
     }
