@@ -251,33 +251,47 @@ public class Folder42ChatActivity extends BaseFragment {
     private class MessageAdapter extends RecyclerView.Adapter<MessageHolder> {
         @Override
         public MessageHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            LinearLayout row = new LinearLayout(parent.getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            row.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(3), AndroidUtilities.dp(8), AndroidUtilities.dp(3));
+
             LinearLayout bubble = new LinearLayout(parent.getContext());
             bubble.setOrientation(LinearLayout.VERTICAL);
-            bubble.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(11), AndroidUtilities.dp(14), AndroidUtilities.dp(10));
+            bubble.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(10), AndroidUtilities.dp(14), AndroidUtilities.dp(7));
+            bubble.setMaxWidth((int) (AndroidUtilities.displaySize.x * 0.82f));
             GradientDrawable bubbleBackground = new GradientDrawable();
             bubbleBackground.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             bubbleBackground.setCornerRadius(AndroidUtilities.dp(16));
             bubble.setBackground(bubbleBackground);
+
             TextView body = new TextView(parent.getContext());
             body.setTextSize(15);
             body.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            bubble.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            bubble.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             TextView meta = new TextView(parent.getContext());
             meta.setTextSize(11);
+            meta.setGravity(Gravity.RIGHT);
             meta.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-            bubble.addView(meta, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(20)));
-            return new MessageHolder(bubble, body, meta);
+            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            metaParams.topMargin = AndroidUtilities.dp(4);
+            bubble.addView(meta, metaParams);
+
+            row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            return new MessageHolder(row, bubble, body, meta);
         }
 
         @Override
         public void onBindViewHolder(MessageHolder holder, int position) {
             ArchivedMessageEntity message = messages.get(position);
+            boolean outgoing = message.senderId == UserConfig.getInstance(currentAccount).clientUserId;
+            holder.row.setGravity((outgoing ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
             holder.body.setText(message.text == null || message.text.isEmpty() ? "Сообщение без текста" : message.text);
             String date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(message.date * 1000L));
             String state;
             if (message.archiveType == 1) {
-                String author = message.senderId == UserConfig.getInstance(currentAccount).clientUserId ? "ВЫ" : "СОБЕСЕДНИК";
-                state = "  ·  ПОЛНАЯ КОПИЯ · " + author;
+                state = "  ·  ПОЛНАЯ КОПИЯ";
             } else {
                 state = message.deletedAt != null ? "  ·  УДАЛЕНО" : (message.editedAt > 0 ? "  ·  ИЗМЕНЕНО" : "");
             }
@@ -301,10 +315,14 @@ public class Folder42ChatActivity extends BaseFragment {
     }
 
     private static class MessageHolder extends RecyclerView.ViewHolder {
+        final LinearLayout row;
+        final LinearLayout bubble;
         final TextView body;
         final TextView meta;
-        MessageHolder(View itemView, TextView body, TextView meta) {
+        MessageHolder(View itemView, LinearLayout bubble, TextView body, TextView meta) {
             super(itemView);
+            this.row = (LinearLayout) itemView;
+            this.bubble = bubble;
             this.body = body;
             this.meta = meta;
         }
