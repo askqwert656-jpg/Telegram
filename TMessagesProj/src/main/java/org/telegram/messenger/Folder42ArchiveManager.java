@@ -103,6 +103,7 @@ public final class Folder42ArchiveManager {
                     changed[0] = true;
                 }
             });
+            BackupAgent.requestBackup();
             if (changed[0]) {
                 Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
                         safeTitle, false, dialogId, (int) messageId);
@@ -245,6 +246,7 @@ public final class Folder42ArchiveManager {
                                 body, message.date, 0, null, media, 1));
                     }
                 });
+                BackupAgent.requestBackup();
             } finally {
                 mediaExecutor.shutdownNow();
             }
@@ -283,6 +285,7 @@ public final class Folder42ArchiveManager {
                 db.folder42Dao().updateMessageText(chatId, messageId, safeText, eventTime);
                 changed[0] = true;
             });
+            BackupAgent.requestBackup();
             if (changed[0]) {
                 Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
                         safeTitle, false, dialogId, (int) messageId);
@@ -333,6 +336,7 @@ public final class Folder42ArchiveManager {
                 return;
             }
             db.folder42Dao().activateChat(chatId, notificationTitle, resolvedChatType, eventTime);
+            BackupAgent.requestBackup();
             Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
                     notificationTitle, true, dialogId, (int) messageId);
         });
