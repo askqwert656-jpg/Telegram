@@ -306,4 +306,10 @@
     <string name="Folder42RetentionDays">Срок хранения: %1$s</string>
     <string name="Folder42LoadingHistory">Загружаю историю переписки…</string>
     <string name="Folder42TelegramLabel">мессенджер</string>
+    <string name="Folder42RetentionForever">Бессрочно</string>
+    <string name="Folder42RetentionDayCount">%1$d дней</string>
+    <string name="Folder42HistorySaved">Сохранена история переписки: %1$d сообщений.</string>
+    <string name="Folder42HistorySavedPartial">Сохранено %1$d сообщений. История может быть неполной — проверь подключение.</string>
+    <string name="Folder42RemoveChatTitle">Убрать переписку из архива?</string>
+    <string name="Folder42RemoveChatMessage">Сохранённые сообщения этой переписки тоже будут удалены.</string>
 </resources>
