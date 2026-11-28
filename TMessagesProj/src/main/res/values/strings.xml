@@ -11722,4 +11722,10 @@
     <string name="Folder42RetentionDays">Retention: %1$s</string>
     <string name="Folder42LoadingHistory">Loading conversation history…</string>
     <string name="Folder42TelegramLabel">messenger</string>
+    <string name="Folder42RetentionForever">Forever</string>
+    <string name="Folder42RetentionDayCount">%1$d days</string>
+    <string name="Folder42HistorySaved">Saved conversation history: %1$d messages.</string>
+    <string name="Folder42HistorySavedPartial">Saved %1$d messages. The history may be incomplete; check your connection.</string>
+    <string name="Folder42RemoveChatTitle">Remove conversation from archive?</string>
+    <string name="Folder42RemoveChatMessage">Saved messages from this conversation will also be deleted.</string>
 </resources>
