@@ -101,21 +101,28 @@ public class BackupAgent extends BackupAgentHelper {
 
         File appDataRoot = getFilesDir().getParentFile();
         if (appDataRoot == null) return;
-        String rootPath = appDataRoot.getCanonicalPath() + File.separator;
+        File expectedDatabase = getDatabasePath(DATABASE_NAME).getCanonicalFile();
+        File mediaRoot = new File(getFilesDir(), "folder42_media").getCanonicalFile();
+        String mediaRootPath = mediaRoot.getCanonicalPath() + File.separator;
 
         try (ZipInputStream zip = new ZipInputStream(new FileInputStream(snapshot))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String name = entry.getName();
-                if (entry.isDirectory() ||
-                        !(name.equals("databases/" + DATABASE_NAME)
-                                || name.startsWith("files/folder42_media/"))) {
+                if (entry.isDirectory()) {
                     zip.closeEntry();
                     continue;
                 }
-                File destination = new File(appDataRoot, name);
-                String destinationPath = destination.getCanonicalPath();
-                if (!destinationPath.startsWith(rootPath)) {
+                File destination;
+                if (name.equals("databases/" + DATABASE_NAME)) {
+                    destination = expectedDatabase;
+                } else if (name.startsWith("files/folder42_media/")) {
+                    destination = new File(appDataRoot, name).getCanonicalFile();
+                    if (!destination.getCanonicalPath().startsWith(mediaRootPath)) {
+                        zip.closeEntry();
+                        continue;
+                    }
+                } else {
                     zip.closeEntry();
                     continue;
                 }
