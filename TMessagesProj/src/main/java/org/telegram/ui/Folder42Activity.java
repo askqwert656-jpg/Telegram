@@ -253,7 +253,7 @@ public class Folder42Activity extends BaseFragment {
     private void finishFullConversationSave(long dialogId, String chatTitle, int chatType,
                                            ArrayList<TLRPC.Message> messages, boolean incomplete) {
         java.util.Collections.reverse(messages);
-        Folder42ArchiveManager.saveFullConversation(currentAccount, dialogId, chatTitle, chatType, messages, () -> {
+        Folder42ArchiveManager.saveFullConversation(currentAccount, dialogId, chatTitle, chatType, messages, !incomplete, () -> {
             loadChats();
             Context parent = getParentActivity();
             if (parent != null) {
