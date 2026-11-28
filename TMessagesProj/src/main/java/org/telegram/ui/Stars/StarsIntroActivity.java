@@ -611,7 +611,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     String value = LocaleController.formatString(R.string.PotuzhnoGramGiftValue,
                             LocaleController.formatNumber(price, ' '));
                     TextView item = new TextView(getContext());
-                    item.setText(title + "\\n" + date + " · " + value);
+                    item.setText(title + "\n" + date + " · " + value);
                     item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
                     item.setPadding(0, dp(8), 0, dp(8));
                     ThemeBind.textColor(item, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);
