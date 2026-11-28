@@ -23,6 +23,7 @@ import com.example.tgarchive.database.Folder42Dao;
 import com.example.tgarchive.database.MessageEditEntity;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -82,7 +83,7 @@ public class Folder42ChatActivity extends BaseFragment {
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setGravity(Gravity.CENTER);
         eventsTab = new TextView(context);
-        eventsTab.setText("Удаления и изменения");
+        eventsTab.setText(LocaleController.getString("Folder42TabEvents", R.string.Folder42TabEvents));
         eventsTab.setGravity(Gravity.CENTER);
         eventsTab.setTextSize(13);
         eventsTab.setOnClickListener(v -> {
@@ -91,7 +92,7 @@ public class Folder42ChatActivity extends BaseFragment {
             loadMessages();
         });
         fullCopyTab = new TextView(context);
-        fullCopyTab.setText("Полная копия");
+        fullCopyTab.setText(LocaleController.getString("Folder42TabFullCopy", R.string.Folder42TabFullCopy));
         fullCopyTab.setGravity(Gravity.CENTER);
         fullCopyTab.setTextSize(13);
         fullCopyTab.setOnClickListener(v -> {
@@ -105,7 +106,7 @@ public class Folder42ChatActivity extends BaseFragment {
         updateTabs();
 
         TextView profileButton = new TextView(context);
-        profileButton.setText(chatId.startsWith("-") ? "Открыть профиль / информацию о чате  ›" : "Открыть профиль собеседника  ›");
+        profileButton.setText(LocaleController.getString(chatId.startsWith("-") ? "Folder42ChatInfoLink" : "Folder42ProfileLink", chatId.startsWith("-") ? R.string.Folder42ChatInfoLink : R.string.Folder42ProfileLink));
         profileButton.setTextSize(14);
         profileButton.setGravity(Gravity.CENTER_VERTICAL);
         profileButton.setPadding(AndroidUtilities.dp(16), 0, AndroidUtilities.dp(16), 0);
@@ -116,7 +117,7 @@ public class Folder42ChatActivity extends BaseFragment {
             try {
                 presentFragment(ProfileActivity.of(Long.parseLong(chatId)));
             } catch (Exception e) {
-                android.widget.Toast.makeText(context, "Не удалось открыть профиль собеседника", android.widget.Toast.LENGTH_SHORT).show();
+                android.widget.Toast.makeText(context, LocaleController.getString("Folder42ProfileOpenFailed", R.string.Folder42ProfileOpenFailed), android.widget.Toast.LENGTH_SHORT).show();
             }
         });
         root.addView(profileButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP, 0, 44, 0, 0));
@@ -128,7 +129,7 @@ public class Folder42ChatActivity extends BaseFragment {
         root.addView(messageList, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0, 84, 0, 0));
 
         emptyView = new TextView(context);
-        emptyView.setText("Здесь пока нет сохранённых удалений или изменений.");
+        emptyView.setText(LocaleController.getString("Folder42EmptyInitial", R.string.Folder42EmptyInitial));
         emptyView.setTextSize(14);
         emptyView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         emptyView.setGravity(Gravity.CENTER);
@@ -160,9 +161,7 @@ public class Folder42ChatActivity extends BaseFragment {
                 if (result != null) messages.addAll(result);
                 adapter.notifyDataSetChanged();
                 if (emptyView != null) {
-                    emptyView.setText(showingFullCopy
-                            ? "Полная копия ещё не сохранена. Нажми «+» в Папке № 42."
-                            : "Здесь пока нет удалённых или изменённых сообщений собеседника.");
+                    emptyView.setText(LocaleController.getString(showingFullCopy ? "Folder42EmptyFullCopy" : "Folder42EmptyEvents", showingFullCopy ? R.string.Folder42EmptyFullCopy : R.string.Folder42EmptyEvents));
                     emptyView.setVisibility(messages.isEmpty() ? View.VISIBLE : View.GONE);
                 }
                 if (targetMessageId != 0 && messageList != null) {
@@ -197,7 +196,7 @@ public class Folder42ChatActivity extends BaseFragment {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             context.startActivity(intent);
         } catch (Exception e) {
-            android.widget.Toast.makeText(context, "Не удалось открыть вложение", android.widget.Toast.LENGTH_SHORT).show();
+            android.widget.Toast.makeText(context, LocaleController.getString("Folder42AttachmentOpenFailed", R.string.Folder42AttachmentOpenFailed), android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -218,36 +217,36 @@ public class Folder42ChatActivity extends BaseFragment {
             AndroidUtilities.runOnUIThread(() -> {
                 Context context = getParentActivity();
                 if (context == null) return;
-                StringBuilder history = new StringBuilder("Сохранённый текст: ").append(message.text);
+                StringBuilder history = new StringBuilder(LocaleController.getString("Folder42SavedText", R.string.Folder42SavedText)).append(message.text);
                 if (edits != null) {
                     for (MessageEditEntity edit : edits) {
-                        history.append("\n\nИзменено: ").append(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(edit.editedAt))).append("\nБыло: ").append(edit.previousText).append("\nСтало: ").append(edit.newText);
+                        history.append("\n\n").append(LocaleController.getString("Folder42EditedAt", R.string.Folder42EditedAt)).append(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(edit.editedAt))).append("\n").append(LocaleController.getString("Folder42Before", R.string.Folder42Before)).append(edit.previousText).append("\n").append(LocaleController.getString("Folder42After", R.string.Folder42After)).append(edit.newText);
                     }
                 }
                 if (message.archiveType == 1) {
                     String author = message.senderId == UserConfig.getInstance(currentAccount).clientUserId ? "Вы" : "Собеседник";
                     String mediaPath = getArchivedMediaPath(message.mediaMetadata);
-                    String details = "Отправитель: " + author + "\n\n" + (message.text == null ? "" : message.text);
+                    String details = LocaleController.getString("Folder42Sender", R.string.Folder42Sender) + author + "\n\n" + (message.text == null ? "" : message.text);
                     if (mediaPath != null) {
-                        details += "\n\nВложение сохранено отдельно.";
+                        details += "\n\n" + LocaleController.getString("Folder42AttachmentSaved", R.string.Folder42AttachmentSaved);
                     } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
-                        details += "\n\nВложение не удалось загрузить при создании копии.";
+                        details += "\n\n" + LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded);
                     }
                     AlertDialog.Builder dialog = new AlertDialog.Builder(context)
-                            .setTitle("Полная копия переписки")
+                            .setTitle(LocaleController.getString("Folder42FullCopyTitle", R.string.Folder42FullCopyTitle))
                             .setMessage(details)
-                            .setNegativeButton("Удалить из копии", (d, which) -> deleteArchivedMessage(message))
-                            .setPositiveButton("Закрыть", null);
+                            .setNegativeButton(LocaleController.getString("Folder42DeleteFromCopy", R.string.Folder42DeleteFromCopy), (d, which) -> deleteArchivedMessage(message))
+                            .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null);
                     if (mediaPath != null) {
-                        dialog.setNeutralButton("Открыть вложение", (d, which) -> openArchivedMedia(context, mediaPath));
+                        dialog.setNeutralButton(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment), (d, which) -> openArchivedMedia(context, mediaPath));
                     }
                     dialog.show();
                     return;
                 }
                 if (message.deletedAt != null) history.append("\n\nСообщение удалено.");
-                new AlertDialog.Builder(context).setTitle("Досье сообщения").setMessage(history.toString())
-                        .setNeutralButton("Удалить из архива", (dialog, which) -> deleteArchivedMessage(message))
-                        .setPositiveButton("Закрыть", null).show();
+                new AlertDialog.Builder(context).setTitle(LocaleController.getString("Folder42MessageDossier", R.string.Folder42MessageDossier)).setMessage(history.toString())
+                        .setNeutralButton(LocaleController.getString("Folder42DeleteFromArchive", R.string.Folder42DeleteFromArchive), (dialog, which) -> deleteArchivedMessage(message))
+                        .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null).show();
             });
         });
     }
@@ -305,23 +304,23 @@ public class Folder42ChatActivity extends BaseFragment {
             ArchivedMessageEntity message = messages.get(position);
             boolean outgoing = message.senderId == UserConfig.getInstance(currentAccount).clientUserId;
             holder.row.setGravity((outgoing ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
-            holder.body.setText(message.text == null || message.text.isEmpty() ? "Сообщение без текста" : message.text);
+            holder.body.setText(message.text == null || message.text.isEmpty() ? LocaleController.getString("Folder42MessageWithoutText", R.string.Folder42MessageWithoutText) : message.text);
             String date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(message.date * 1000L));
             String state;
             if (message.archiveType == 1) {
-                state = "  ·  ПОЛНАЯ КОПИЯ";
+                state = LocaleController.getString("Folder42FullCopyLabel", R.string.Folder42FullCopyLabel);
             } else {
-                state = message.deletedAt != null ? "  ·  УДАЛЕНО" : (message.editedAt > 0 ? "  ·  ИЗМЕНЕНО" : "");
+                state = message.deletedAt != null ? LocaleController.getString("Folder42DeletedLabel", R.string.Folder42DeletedLabel) : (message.editedAt > 0 ? LocaleController.getString("Folder42EditedLabel", R.string.Folder42EditedLabel) : "");
             }
             holder.meta.setText(date + state);
             holder.itemView.setOnClickListener(v -> showMessageHistory(message));
             holder.itemView.setOnLongClickListener(v -> {
                 Context context = getParentActivity();
                 if (context != null) new AlertDialog.Builder(context)
-                        .setTitle("Удалить запись?")
-                        .setMessage("Запись и её история изменений будут удалены только из Папки № 42.")
-                        .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Удалить", (dialog, which) -> deleteArchivedMessage(message)).show();
+                        .setTitle(LocaleController.getString("Folder42DeleteRecordTitle", R.string.Folder42DeleteRecordTitle))
+                        .setMessage(LocaleController.getString("Folder42DeleteRecordMessage", R.string.Folder42DeleteRecordMessage))
+                        .setNegativeButton(LocaleController.getString("Folder42Cancel", R.string.Folder42Cancel), null)
+                        .setPositiveButton(LocaleController.getString("Folder42Delete", R.string.Folder42Delete), (dialog, which) -> deleteArchivedMessage(message)).show();
                 return true;
             });
         }
