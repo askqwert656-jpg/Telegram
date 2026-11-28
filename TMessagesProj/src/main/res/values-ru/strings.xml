@@ -312,4 +312,8 @@
     <string name="Folder42HistorySavedPartial">Сохранено %1$d сообщений. История может быть неполной — проверь подключение.</string>
     <string name="Folder42RemoveChatTitle">Убрать переписку из архива?</string>
     <string name="Folder42RemoveChatMessage">Сохранённые сообщения этой переписки тоже будут удалены.</string>
+    <string name="PotuzhnoGramGiftFeedTitle">История подарков</string>
+    <string name="PotuzhnoGramGiftFeedEmpty">Пока нет полученных подарков.</string>
+    <string name="PotuzhnoGramGiftItem">Подарок</string>
+    <string name="PotuzhnoGramGiftValue">Стоимость: %1$s звёзд</string>
 </resources>
