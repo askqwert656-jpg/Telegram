@@ -182,7 +182,7 @@ public final class Folder42ArchiveManager {
     }
 
     public static void saveFullConversation(int account, long dialogId, String chatTitle, int chatType,
-                                            java.util.ArrayList<TLRPC.Message> messages, Runnable completion) {
+                                            java.util.ArrayList<TLRPC.Message> messages, boolean completeHistory, Runnable completion) {
         if (dialogId == 0 || messages == null || ApplicationLoader.applicationContext == null) {
             if (completion != null) AndroidUtilities.runOnUIThread(completion);
             return;
@@ -214,7 +214,11 @@ public final class Folder42ArchiveManager {
                     long now = System.currentTimeMillis();
                     db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
                             chatId, safeTitle, chatType, now, now, true));
-                    db.folder42Dao().clearFullMessages(chatId);
+                    // Keep the previous archive if Telegram history could not be fetched completely.
+                    // A complete download may replace the snapshot atomically inside this transaction.
+                    if (completeHistory) {
+                        db.folder42Dao().clearFullMessages(chatId);
+                    }
                     for (TLRPC.Message message : messages) {
                         if (message == null || message.id == 0) continue;
                         long senderId = ownUserId;
