@@ -163,6 +163,7 @@ import org.telegram.ui.Stories.recorder.HintView2;
 import org.telegram.ui.bots.AffiliateProgramFragment;
 import org.telegram.ui.bots.ChannelAffiliateProgramsFragment;
 
+import java.text.DateFormat;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
@@ -216,6 +217,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
     private final boolean readOnlyMode;
     private StarsController.GiftsList profileGifts;
     private TextView giftStatsTextView;
+    private LinearLayout giftFeedLayout;
 
     public StarsIntroActivity() {
         // PotuzhnoGram keeps Stars and Gifts as a balance/history/gifting area;
@@ -447,6 +449,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             giftStatsTextView.setGravity(Gravity.CENTER);
             ThemeBind.textColor(giftStatsTextView, Theme.key_windowBackgroundWhiteGrayText2, resourceProvider);
             balanceLayout.addView(giftStatsTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 20, 8, 20, 0));
+
+            giftFeedLayout = new LinearLayout(getContext());
+            giftFeedLayout.setOrientation(LinearLayout.VERTICAL);
+            giftFeedLayout.setPadding(dp(16), dp(12), dp(16), dp(8));
+            balanceLayout.addView(giftFeedLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
         }
 
         FrameLayout buttonsLayout = new FrameLayout(getContext());
@@ -574,6 +581,49 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         // The balance is already displayed in the header. Do not repeat a zero balance
         // or a misleading count of only the currently loaded transaction page here.
         giftStatsTextView.setText(gifts);
+
+        if (giftFeedLayout != null) {
+            giftFeedLayout.removeAllViews();
+            TextView feedTitle = new TextView(getContext());
+            feedTitle.setText(LocaleController.getString("PotuzhnoGramGiftFeedTitle", R.string.PotuzhnoGramGiftFeedTitle));
+            feedTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            feedTitle.setTypeface(AndroidUtilities.bold());
+            ThemeBind.textColor(feedTitle, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);
+            giftFeedLayout.addView(feedTitle, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+            if (profileGifts == null || profileGifts.gifts.isEmpty()) {
+                TextView empty = new TextView(getContext());
+                empty.setText(LocaleController.getString("PotuzhnoGramGiftFeedEmpty", R.string.PotuzhnoGramGiftFeedEmpty));
+                empty.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+                ThemeBind.textColor(empty, Theme.key_windowBackgroundWhiteGrayText2, resourceProvider);
+                LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT);
+                emptyParams.topMargin = dp(8);
+                giftFeedLayout.addView(empty, emptyParams);
+            } else {
+                int count = Math.min(10, profileGifts.gifts.size());
+                for (int i = 0; i < count; i++) {
+                    TL_stars.SavedStarGift gift = profileGifts.gifts.get(i);
+                    String title = gift.gift != null && !TextUtils.isEmpty(gift.gift.title)
+                            ? gift.gift.title
+                            : LocaleController.getString("PotuzhnoGramGiftItem", R.string.PotuzhnoGramGiftItem);
+                    long price = gift.gift == null ? 0 : gift.gift.stars;
+                    String date = DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(gift.date * 1000L));
+                    String value = LocaleController.formatString(R.string.PotuzhnoGramGiftValue,
+                            LocaleController.formatNumber(price, ' '));
+                    TextView item = new TextView(getContext());
+                    item.setText(title + "\\n" + date + " · " + value);
+                    item.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+                    item.setPadding(0, dp(8), 0, dp(8));
+                    ThemeBind.textColor(item, Theme.key_windowBackgroundWhiteBlackText, resourceProvider);
+                    giftFeedLayout.addView(item, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                    if (i < count - 1) {
+                        View divider = new View(getContext());
+                        divider.setBackgroundColor(Theme.getColor(Theme.key_divider, resourceProvider));
+                        giftFeedLayout.addView(divider, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, dp(1)));
+                    }
+                }
+            }
+        }
     }
 
     private boolean twoButtons;
