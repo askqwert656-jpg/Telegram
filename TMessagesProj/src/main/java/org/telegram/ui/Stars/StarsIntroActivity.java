@@ -570,11 +570,10 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         }
         final StarsController controller = StarsController.getInstance(currentAccount);
         final int received = profileGifts == null ? 0 : profileGifts.getTotalCount();
-        final int transactions = controller.transactions[StarsController.ALL_TRANSACTIONS].size();
         final String gifts = LocaleController.formatString(R.string.PotuzhnoGramGiftStats, received);
-        final String stars = "Звёзды: " + LocaleController.formatNumber(controller.getBalance().amount, ' ')
-                + " · операций в загруженной истории: " + transactions;
-        giftStatsTextView.setText(gifts + "\n" + stars);
+        // The balance is already displayed in the header. Do not repeat a zero balance
+        // or a misleading count of only the currently loaded transaction page here.
+        giftStatsTextView.setText(gifts);
     }
 
     private boolean twoButtons;
