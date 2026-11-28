@@ -24,6 +24,7 @@ import com.example.tgarchive.database.ArchivedChatEntity;
 import com.example.tgarchive.database.Folder42Database;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.messenger.Folder42Notifications;
 import org.telegram.messenger.Folder42ArchiveManager;
@@ -77,7 +78,7 @@ public class Folder42Activity extends BaseFragment {
                         ActivityCompat.requestPermissions(getParentActivity(),
                                 new String[]{Manifest.permission.POST_NOTIFICATIONS}, 42042);
                     }
-                    Toast.makeText(context, enabled ? "Уведомления Папки № 42 включены" : "Уведомления Папки № 42 отключены", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(context, LocaleController.getString(enabled ? "Folder42NotificationEnabled" : "Folder42NotificationDisabled", enabled ? R.string.Folder42NotificationEnabled : R.string.Folder42NotificationDisabled), Toast.LENGTH_SHORT).show();
                 });
         org.telegram.ui.ActionBar.ActionBarMenuItem retentionItem = menu.addItem(3, R.drawable.msg_settings);
         retentionItem.setContentDescription("Срок хранения переписок");
@@ -110,7 +111,7 @@ public class Folder42Activity extends BaseFragment {
                 new LinearLayout.LayoutParams(AndroidUtilities.dp(3), AndroidUtilities.dp(20)));
 
         TextView folderDescription = new TextView(context);
-        folderDescription.setText("42 причины не доверять кнопке “Удалить”.");
+        folderDescription.setText(LocaleController.getString("Folder42Description", R.string.Folder42Description));
         folderDescription.setTextSize(12);
         folderDescription.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         folderDescription.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
@@ -128,7 +129,7 @@ public class Folder42Activity extends BaseFragment {
         root.addView(list, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, AndroidUtilities.dp(8), 40, AndroidUtilities.dp(8), 0));
 
         emptyView = new TextView(context);
-        emptyView.setText("Переписки появятся здесь автоматически после редактирования или удаления сообщений.\nМожно также добавить чат вручную.");
+        emptyView.setText(LocaleController.getString("Folder42EmptyList", R.string.Folder42EmptyList));
         emptyView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         emptyView.setTextSize(15);
         emptyView.setGravity(Gravity.CENTER);
@@ -143,19 +144,19 @@ public class Folder42Activity extends BaseFragment {
 
     private void showRetentionDialog(Context context) {
         final int[] days = new int[]{0, 7, 30, 90, 180, 365};
-        final String[] labels = new String[]{"Бессрочно", "7 дней", "30 дней", "90 дней", "180 дней", "365 дней"};
+        final String[] labels = new String[]{LocaleController.getString("Folder42RetentionForever", R.string.Folder42RetentionForever), LocaleController.formatString(R.string.Folder42RetentionDayCount, 7), LocaleController.formatString(R.string.Folder42RetentionDayCount, 30), LocaleController.formatString(R.string.Folder42RetentionDayCount, 90), LocaleController.formatString(R.string.Folder42RetentionDayCount, 180), LocaleController.formatString(R.string.Folder42RetentionDayCount, 365)};
         int selected = 0;
         int current = Folder42ArchiveManager.getRetentionDays(context);
         for (int i = 0; i < days.length; i++) if (days[i] == current) selected = i;
         new AlertDialog.Builder(context)
-                .setTitle("Хранить переписки")
+                .setTitle(LocaleController.getString("Folder42RetentionTitle", R.string.Folder42RetentionTitle))
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     Folder42ArchiveManager.setRetentionDays(context, days[which]);
                     Folder42ArchiveManager.cleanupExpiredMessages(context);
-                    Toast.makeText(context, days[which] == 0 ? "Хранение без ограничения" : "Срок хранения: " + labels[which], Toast.LENGTH_SHORT).show();
+                    Toast.makeText(context, days[which] == 0 ? LocaleController.getString("Folder42RetentionUnlimited", R.string.Folder42RetentionUnlimited) : LocaleController.formatString(R.string.Folder42RetentionDays, labels[which]), Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
                 })
-                .setNegativeButton("Закрыть", null)
+                .setNegativeButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
                 .show();
     }
 
@@ -198,7 +199,7 @@ public class Folder42Activity extends BaseFragment {
     private void loadFullConversationFromServer(long dialogId, String chatTitle, int chatType) {
         Context context = getParentActivity();
         if (context != null) {
-            Toast.makeText(context, "Загружаю историю переписки с Telegram…", Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, LocaleController.getString("Folder42LoadingHistory", R.string.Folder42LoadingHistory), Toast.LENGTH_SHORT).show();
         }
         ArrayList<TLRPC.Message> messages = new ArrayList<>();
         loadFullConversationPage(dialogId, chatTitle, chatType, 0, messages);
@@ -258,8 +259,8 @@ public class Folder42Activity extends BaseFragment {
             Context parent = getParentActivity();
             if (parent != null) {
                 String result = incomplete
-                        ? "Сохранено " + messages.size() + " сообщений. История может быть неполной — проверь подключение."
-                        : "Сохранена история переписки: " + messages.size() + " сообщений.";
+                        ? LocaleController.formatString(R.string.Folder42HistorySavedPartial, messages.size())
+                        : LocaleController.formatString(R.string.Folder42HistorySaved, messages.size());
                 Toast.makeText(parent, result, Toast.LENGTH_LONG).show();
             }
         });
@@ -371,10 +372,10 @@ public class Folder42Activity extends BaseFragment {
                 Context context = getParentActivity();
                 if (context == null) return true;
                 new AlertDialog.Builder(context)
-                        .setTitle("Убрать переписку из архива?")
-                        .setMessage("Сохранённые сообщения этой переписки тоже будут удалены.")
-                        .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Удалить", (dialog, which) -> databaseExecutor.execute(() -> {
+                        .setTitle(LocaleController.getString("Folder42RemoveChatTitle", R.string.Folder42RemoveChatTitle))
+                        .setMessage(LocaleController.getString("Folder42RemoveChatMessage", R.string.Folder42RemoveChatMessage))
+                        .setNegativeButton(LocaleController.getString("Folder42Cancel", R.string.Folder42Cancel), null)
+                        .setPositiveButton(LocaleController.getString("Folder42Delete", R.string.Folder42Delete), (dialog, which) -> databaseExecutor.execute(() -> {
                             Folder42Database.getInstance(context).folder42Dao().removeChat(chat.chatId);
                             AndroidUtilities.runOnUIThread(Folder42Activity.this::loadChats);
                         })).show();
