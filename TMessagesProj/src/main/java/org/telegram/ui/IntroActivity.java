@@ -309,6 +309,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
                 bottomPages.setPageOffset(position, positionOffset);
 
+                // Switch the logo/animation with the actual swipe progress, not after
+                // ViewPager finishes settling. This prevents the first-page emblem from
+                // flashing over the second page when swiping back and forth.
+                boolean firstPageFullyVisible = position == 0 && positionOffset <= 0.0001f;
+                textureView.setVisibility(firstPageFullyVisible ? View.GONE : View.VISIBLE);
+                potuzhnoGramLogoView.setVisibility(firstPageFullyVisible ? View.VISIBLE : View.GONE);
+
                 float width = viewPager.getMeasuredWidth();
                 if (width == 0) {
                     return;
