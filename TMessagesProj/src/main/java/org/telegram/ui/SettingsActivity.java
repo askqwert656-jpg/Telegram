@@ -459,9 +459,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         ThemeBind.textColor(versionView, Theme.key_windowBackgroundWhiteGrayText4, getResourceProvider());
         versionView.setPadding(dp(21), dp(10), dp(21), dp(10));
         versionView.setGravity(Gravity.CENTER);
-        ThemeBind.selectorBackground(versionView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
-        // Debug menu is intentionally unavailable in the public PotuzhnoGram UI.
+        // The version/debug trigger is intentionally unavailable in the public PotuzhnoGram UI.
+        // Remove all touch feedback as well as the click action so it does not appear interactive.
         versionView.setOnClickListener(null);
+        versionView.setClickable(false);
+        versionView.setFocusable(false);
+        versionView.setBackground(null);
 
         navigationBar = new View(context);
 //        fragmentView.addView(navigationBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL));
