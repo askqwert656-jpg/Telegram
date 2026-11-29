@@ -273,10 +273,10 @@ public class Folder42ChatActivity extends BaseFragment {
             row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
             row.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(3), AndroidUtilities.dp(8), AndroidUtilities.dp(3));
 
-            LinearLayout bubble = new LinearLayout(parent.getContext());
+            MaxWidthLinearLayout bubble = new MaxWidthLinearLayout(parent.getContext(),
+                    (int) (AndroidUtilities.displaySize.x * 0.82f));
             bubble.setOrientation(LinearLayout.VERTICAL);
             bubble.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(10), AndroidUtilities.dp(14), AndroidUtilities.dp(7));
-            bubble.setMaxWidth((int) (AndroidUtilities.displaySize.x * 0.82f));
             GradientDrawable bubbleBackground = new GradientDrawable();
             bubbleBackground.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             bubbleBackground.setCornerRadius(AndroidUtilities.dp(16));
@@ -351,6 +351,25 @@ public class Folder42ChatActivity extends BaseFragment {
         @Override
         public int getItemCount() {
             return messages.size();
+        }
+    }
+
+    private static class MaxWidthLinearLayout extends LinearLayout {
+        private final int maxWidth;
+
+        MaxWidthLinearLayout(Context context, int maxWidth) {
+            super(context);
+            this.maxWidth = maxWidth;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int availableWidth = MeasureSpec.getSize(widthMeasureSpec);
+            int mode = MeasureSpec.getMode(widthMeasureSpec);
+            if (mode == MeasureSpec.UNSPECIFIED || availableWidth > maxWidth) {
+                widthMeasureSpec = MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST);
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
     }
 
