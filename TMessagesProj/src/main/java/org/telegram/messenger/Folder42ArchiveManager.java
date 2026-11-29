@@ -192,18 +192,18 @@ public final class Folder42ArchiveManager {
         final String safeTitle = TextUtils.isEmpty(chatTitle) ? "Переписка " + chatId : chatTitle;
         final long ownUserId = UserConfig.getInstance(account).clientUserId;
         executor.execute(() -> {
-            Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-            Map<Integer, Future<String>> mediaTasks = new HashMap<>();
             ExecutorService mediaExecutor = Executors.newFixedThreadPool(4);
+            boolean saved = false;
             try {
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                Map<Integer, Future<String>> mediaTasks = new HashMap<>();
                 for (TLRPC.Message message : messages) {
                     if (message == null || message.id == 0 || MessageObject.getMedia(message) == null) continue;
                     mediaTasks.put(message.id, mediaExecutor.submit(() -> archiveMessageMedia(account, dialogId, message)));
                 }
-                // Give large conversations proportionally more time to download attachments,
-                // while keeping a hard upper bound so a stalled network cannot hang the archive forever.
-                long mediaWaitMs = Math.min(TimeUnit.MINUTES.toMillis(10),
-                        Math.max(TimeUnit.SECONDS.toMillis(90), mediaTasks.size() * TimeUnit.SECONDS.toMillis(15)));
+
+                long mediaWaitMs = Math.min(TimeUnit.MINUTES.toMillis(5),
+                        Math.max(TimeUnit.SECONDS.toMillis(60), mediaTasks.size() * TimeUnit.SECONDS.toMillis(8)));
                 long mediaDeadline = System.currentTimeMillis() + mediaWaitMs;
                 Map<Integer, String> mediaFiles = new HashMap<>();
                 for (Map.Entry<Integer, Future<String>> entry : mediaTasks.entrySet()) {
@@ -213,14 +213,15 @@ public final class Folder42ArchiveManager {
                         mediaFiles.put(entry.getKey(), entry.getValue().get(remaining, TimeUnit.MILLISECONDS));
                     } catch (Exception e) {
                         entry.getValue().cancel(true);
+                        FileLog.e(e);
                     }
                 }
+
                 db.runInTransaction(() -> {
                     long now = System.currentTimeMillis();
                     db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
                             chatId, safeTitle, chatType, now, now, true));
-                    // Keep the previous archive if Telegram history could not be fetched completely.
-                    // A complete download may replace the snapshot atomically inside this transaction.
+                    // Never erase an earlier complete copy unless this fetch was complete.
                     if (completeHistory) {
                         db.folder42Dao().clearFullMessages(chatId);
                     }
@@ -239,7 +240,10 @@ public final class Folder42ArchiveManager {
                         if (media == null && MessageObject.getMedia(message) != null) {
                             media = MessageObject.getMedia(message).getClass().getSimpleName() + "|not_downloaded";
                         }
-                        if (TextUtils.isEmpty(body) && media != null) body = "Вложение: " + media.substring(0, media.indexOf('|') >= 0 ? media.indexOf('|') : media.length());
+                        if (TextUtils.isEmpty(body) && media != null) {
+                            int separator = media.indexOf('|');
+                            body = "Вложение: " + (separator >= 0 ? media.substring(0, separator) : media);
+                        }
                         if (TextUtils.isEmpty(body)) body = "Сообщение без текста";
                         db.folder42Dao().insertMessage(new ArchivedMessageEntity(
                                 "full:" + chatId + ":" + message.id, chatId, message.id, senderId,
@@ -247,10 +251,23 @@ public final class Folder42ArchiveManager {
                     }
                 });
                 BackupAgent.requestBackup();
+                saved = true;
+            } catch (Throwable error) {
+                FileLog.e(error);
+                AndroidUtilities.runOnUIThread(() -> {
+                    android.content.Context context = ApplicationLoader.applicationContext;
+                    if (context != null) {
+                        android.widget.Toast.makeText(context,
+                                "Не удалось сохранить историю. Попробуй ещё раз.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                    }
+                });
             } finally {
                 mediaExecutor.shutdownNow();
+                if (saved && completion != null) {
+                    AndroidUtilities.runOnUIThread(completion);
+                }
             }
-            if (completion != null) AndroidUtilities.runOnUIThread(completion);
         });
     }
 
