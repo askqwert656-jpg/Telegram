@@ -178,6 +178,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 frameLayout2.layout(0, y, frameLayout2.getMeasuredWidth(), y + frameLayout2.getMeasuredHeight());
                 y += dp(ICON_HEIGHT_DP);
                 y += dp(122 + 17);
+                // Keep page dots below the description instead of over the text.
+                y = Math.max(y, oneFourth * 3 - dp(30));
                 int x = (getMeasuredWidth() - bottomPages.getMeasuredWidth()) / 2;
                 bottomPages.layout(x, y, x + bottomPages.getMeasuredWidth(), y + bottomPages.getMeasuredHeight());
                 viewPager.layout(0, 0, viewPager.getMeasuredWidth(), viewPager.getMeasuredHeight());
@@ -244,6 +246,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         frameContainerView.addView(frameLayout2, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 0, 78, 0, 0));
 
         TextureView textureView = new TextureView(context);
+        textureView.setOpaque(false);
         textureView.setVisibility(View.GONE);
         frameLayout2.addView(textureView, LayoutHelper.createFrame(ICON_WIDTH_DP, ICON_HEIGHT_DP, Gravity.CENTER));
 
@@ -807,23 +810,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             loadTexture(R.drawable.intro_powerful_star, 18);
             loadTexture(R.drawable.intro_private_door, 19);
             loadTexture(R.drawable.intro_private_screw, 20);
-            loadTexture(v -> {
-                Bitmap source = android.graphics.BitmapFactory.decodeResource(
-                        getParentActivity().getResources(), R.drawable.potuzhnogram_intro_emblem
-                );
-                int size = dp(ICON_HEIGHT_DP);
-                Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-                Canvas canvas = new Canvas(bitmap);
-                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-                float scale = Math.min(size * 0.78f / source.getWidth(), size * 0.78f / source.getHeight());
-                float width = source.getWidth() * scale;
-                float height = source.getHeight() * scale;
-                canvas.drawBitmap(source, null,
-                        new android.graphics.RectF((size - width) / 2f, (size - height) / 2f,
-                                (size + width) / 2f, (size + height) / 2f), paint);
-                source.recycle();
-                return bitmap;
-            }, 21);
+            loadTexture(v -> Bitmap.createBitmap(dp(ICON_WIDTH_DP), dp(ICON_HEIGHT_DP), Bitmap.Config.ARGB_8888), 21);
             loadTexture(v -> {
                 Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 paint.setColor(ThemeColors.TELEGRAM_COLOR); // It's logo color, it should not be colored by the theme
