@@ -5,12 +5,16 @@ import android.content.Intent;
 import android.net.Uri;
 import android.webkit.MimeTypeMap;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -185,6 +189,36 @@ public class Folder42ChatActivity extends BaseFragment {
         return file.isFile() ? path : null;
     }
 
+    private Bitmap decodeArchivedPreview(String path) {
+        if (path == null) return null;
+        String lower = path.toLowerCase();
+        if (lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov")) {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(path);
+                return retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            } catch (Exception e) {
+                return null;
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) {}
+            }
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        try {
+            return BitmapFactory.decodeFile(path, options);
+        } catch (OutOfMemoryError error) {
+            return null;
+        }
+    }
+
     private void openArchivedMedia(Context context, String path) {
         try {
             File file = new File(path);
@@ -291,6 +325,16 @@ public class Folder42ChatActivity extends BaseFragment {
             body.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             bubble.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            ImageView preview = new ImageView(parent.getContext());
+            preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            preview.setAdjustViewBounds(true);
+            preview.setMaxHeight(AndroidUtilities.dp(220));
+            preview.setVisibility(View.GONE);
+            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, AndroidUtilities.dp(180));
+            previewParams.bottomMargin = AndroidUtilities.dp(4);
+            bubble.addView(preview, previewParams);
+
             TextView media = new TextView(parent.getContext());
             media.setTextSize(13);
             media.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
@@ -307,7 +351,7 @@ public class Folder42ChatActivity extends BaseFragment {
             bubble.addView(meta, metaParams);
 
             row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new MessageHolder(row, bubble, body, media, meta);
+            return new MessageHolder(row, bubble, body, preview, media, meta);
         }
 
         @Override
@@ -319,6 +363,31 @@ public class Folder42ChatActivity extends BaseFragment {
             holder.body.setText(hasText ? message.text : "");
             holder.body.setVisibility(hasText ? View.VISIBLE : View.GONE);
             String mediaPath = getArchivedMediaPath(message.mediaMetadata);
+            holder.preview.setImageDrawable(null);
+            holder.preview.setTag(mediaPath);
+            if (mediaPath != null && (mediaPath.matches("(?i).*\\.(jpg|jpeg|png|webp|gif|mp4|mkv|webm|mov)$"))) {
+                holder.preview.setVisibility(View.VISIBLE);
+                try {
+                    databaseExecutor.execute(() -> {
+                        Bitmap bitmap = decodeArchivedPreview(mediaPath);
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (holder.preview != null && mediaPath.equals(holder.preview.getTag())) {
+                                if (bitmap != null) {
+                                    holder.preview.setImageBitmap(bitmap);
+                                } else {
+                                    holder.preview.setVisibility(View.GONE);
+                                }
+                            } else if (bitmap != null) {
+                                bitmap.recycle();
+                            }
+                        });
+                    });
+                } catch (Exception ignored) {
+                    holder.preview.setVisibility(View.GONE);
+                }
+            } else {
+                holder.preview.setVisibility(View.GONE);
+            }
             if (mediaPath != null) {
                 holder.media.setText(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment));
                 holder.media.setVisibility(View.VISIBLE);
@@ -381,13 +450,15 @@ public class Folder42ChatActivity extends BaseFragment {
         final LinearLayout row;
         final LinearLayout bubble;
         final TextView body;
+        final ImageView preview;
         final TextView media;
         final TextView meta;
-        MessageHolder(View itemView, LinearLayout bubble, TextView body, TextView media, TextView meta) {
+        MessageHolder(View itemView, LinearLayout bubble, TextView body, ImageView preview, TextView media, TextView meta) {
             super(itemView);
             this.row = (LinearLayout) itemView;
             this.bubble = bubble;
             this.body = body;
+            this.preview = preview;
             this.media = media;
             this.meta = meta;
         }
