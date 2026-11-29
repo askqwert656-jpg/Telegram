@@ -272,9 +272,10 @@ public class Folder42ChatActivity extends BaseFragment {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
             row.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(3), AndroidUtilities.dp(8), AndroidUtilities.dp(3));
+            row.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            MaxWidthLinearLayout bubble = new MaxWidthLinearLayout(parent.getContext(),
-                    (int) (AndroidUtilities.displaySize.x * 0.82f));
+            int maxBubbleWidth = (int) (AndroidUtilities.displaySize.x * 0.82f);
+            MaxWidthLinearLayout bubble = new MaxWidthLinearLayout(parent.getContext(), maxBubbleWidth);
             bubble.setOrientation(LinearLayout.VERTICAL);
             bubble.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(10), AndroidUtilities.dp(14), AndroidUtilities.dp(7));
             GradientDrawable bubbleBackground = new GradientDrawable();
@@ -283,6 +284,9 @@ public class Folder42ChatActivity extends BaseFragment {
             bubble.setBackground(bubbleBackground);
 
             TextView body = new TextView(parent.getContext());
+            body.setSingleLine(false);
+            body.setHorizontallyScrolling(false);
+            body.setMaxWidth(Math.max(AndroidUtilities.dp(120), maxBubbleWidth - AndroidUtilities.dp(28)));
             body.setTextSize(15);
             body.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             bubble.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
