@@ -52,3 +52,26 @@ These changes must be scoped carefully. Do not break core messaging, account sta
 ## Safety rule
 
 Prefer removing navigation and UI entry points first. Delete implementation classes or dependencies only after confirming they are not used by retained features. Never claim a feature is fully removed until code inspection and app testing verify it.
+
+## Agreed follow-up requirements (2026-12-02)
+
+### Folder 42 corrections
+- Never save the current user's own outgoing messages in Folder 42, including when a full conversation copy is requested. Remove previously stored own-message rows from both event records and full-copy records.
+- Completely exclude broadcast channels located in Telegram's standard Archive (dialog folder_id = 1) from Folder 42 ingestion, deletion-event handling, and manual history-copy selection.
+- Remove existing Folder 42 records and media belonging to channels currently in the standard Archive.
+- Preserve normal Telegram Archive behavior and continue to archive eligible non-archived conversations according to existing Folder 42 rules.
+
+### Wordmark and voice transcription
+- Display the PotuzhnoGram wordmark in mixed case ("PotuzhnoGram"), not all uppercase; develop a distinctive branded wordmark without changing the approved app icon.
+- Investigate voice-message transcription into readable text, with Russian and Ukrainian support as initial target languages; provide copyable transcripts and handle long messages.
+
+### Premium-like client features
+- Evaluate free client-side alternatives for Premium-like presentation and reaction capabilities where Telegram's server and API permit them.
+- Do not bypass server-side subscription checks, paid API restrictions, or alter account subscription state.
+
+### Private Shield
+- Build a separate end-to-end encrypted messaging mode exclusively between PotuzhnoGram users.
+- Preserve existing Telegram Secret Chats unchanged.
+- Include key verification, encrypted text and media, message expiry, trusted-device management, and client-side restrictions on copying/exporting/screenshots where supported.
+- Keep Private Shield completely isolated from Folder 42; protected message content must never be archived there.
+- Do not promise absolute prevention of capture on a recipient-controlled or modified device.
