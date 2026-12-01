@@ -5,17 +5,17 @@ Implementation work must be done on `potuzhnogram-development`; keep `master` un
 
 ## Product identity and interface
 
-- Replace the stock Telegram launcher icon with the approved PotuzhnoGram app icon. Update all required Android launcher assets (legacy density PNGs and adaptive icon foreground/background resources) and verify both round and standard launcher variants. Do not reuse Telegram's paper-plane logo.
+- Keep the current approved PotuzhnoGram launcher icon exactly as it is. Do not replace, redraw, recolor, resize, or regenerate launcher icon assets without separate explicit approval. The custom splash artwork and wordmark are separate from the launcher icon.
 
 - App name: PotuzhnoGram.
-- Main screen: a custom compact chat list, not a copy of Telegram's default layout.
-- Visual direction: dark Terminal-inspired interface with cool blue/silver accents; no decorative animations.
-- Header: POTUZHNOGRAM branding and a technical connection indicator.
+- Main screen: keep the familiar standard Telegram chat-list layout and normal chat rows; do not split chats into categories or tabs. Place the visible «Папка № 42» row immediately above Telegram's standard «Архив» row.
+- PotuzhnoGram visual identity: dark gothic anime / science-fiction direction with red-purple tones and restrained neon accents. Avoid acid styling, portals, and crowns. Preserve normal Telegram UI behavior and light/dark theme support.
+- Use the mixed-case wordmark «PotuzhnoGram», not an all-uppercase label. Keep the approved app icon unchanged.
 - One combined chat feed; do not add separate All / Personal / Groups / Channels / Bots tabs.
 - Each chat row keeps the standard avatar and shows name, last message, time, and unread count.
-- Search gets a custom Terminal-style surface while retaining search across chats, messages, people, groups, and channels.
-- New-chat control gets a compact custom appearance; the existing create-contact/group/channel flows remain functional.
-- Launch screen follows the previously agreed dark, mysterious creator concept.
+- Keep the standard Telegram search behavior and search coverage across chats, messages, people, groups, and channels. Fix the issue where the search field changes to blue in dark theme until the theme is toggled again.
+- Keep existing new-chat and create-contact/group/channel flows functional; do not redesign unrelated controls without approval.
+- Update only the first intro/splash screen artwork to the approved PotuzhnoGram concept; preserve subsequent intro/auth animations and screens. Do not change the launcher icon. Keep the initial splash visible for the agreed short duration rather than making it flash instantly.
 
 ## Keep working as in Telegram for now
 
@@ -27,7 +27,7 @@ Implementation work must be done on `potuzhnogram-development`; keep `master` un
 
 ## Remove or hide from the client interface
 
-- Telegram Premium entry points and Premium-only client interface/features.
+- Premium purchase/upsell entry points and paid-only UI that the user asked to remove. Retain ordinary free capabilities and all API-compatible features; do not bypass server-side Premium checks.
 - Telegram Business interface/features.
 - Telegram Wallet and bank-card/payment-card interface.
 - Sponsored/ad placements in the client UI.
@@ -37,17 +37,18 @@ These changes must be scoped carefully. Do not break core messaging, account sta
 ## Explicitly preserve
 
 - Telegram Gifts: browsing, sending, receiving, and displaying gifts.
-- Telegram Stars: existing Stars balance and Stars-powered gift flows.
+- Telegram Stars: existing Stars balance and Stars-powered gift flows. Keep Stars and Gifts in Settings as a separate section, not in the profile; remove the unwanted «Buy Stars» / «Earn Stars» promotional actions while preserving permitted balance and gift flows.
 - Existing standard messaging and account functionality.
 
 ## Implementation order
 
-1. Map navigation, main-screen, search, Premium, Business, Wallet, and sponsored-message entry points.
-2. Identify shared dependencies before changing or removing any code.
-3. Implement PotuzhnoGram branding and the custom main-screen/search presentation.
-4. Hide/remove Premium, Business, Wallet/card, and ad UI without deleting shared Stars/Gifts or messaging code.
-5. Build the Android app and resolve compile/runtime regressions.
-6. Test login, chats, search, contacts, calls, notifications, Gifts, and Stars before preparing an APK.
+1. Finish and verify the active Folder 42 build; correct message-author attribution in full-history copies so unknown group/channel authors are never incorrectly assigned the current user's ID.
+2. Test Folder 42 ingestion, edit/delete events, notification delivery, full-history copies, all media types, and exclusion/cleanup of standard-archived channels.
+3. Correct PotuzhnoGram wordmark and first splash screen only; keep the launcher icon and other intro animations unchanged. Ensure the main chat list stays familiar and Folder 42 sits directly above Archive.
+4. Implement offline voice/video-note transcription with one combined language ZIP, one-model-at-a-time loading, integrity checks, and Redmi 6 performance validation.
+5. Audit Premium-like free alternatives against current Telegram API behavior; never bypass server restrictions.
+6. Design and security-review Private Shield before implementation; preserve normal Telegram Secret Chats.
+7. Re-test login, ordinary chats, search, contacts, calls, notifications, background delivery, Folder 42, Gifts, and Stars before preparing a release APK.
 
 ## Safety rule
 
@@ -62,16 +63,27 @@ Prefer removing navigation and UI entry points first. Delete implementation clas
 - Preserve normal Telegram Archive behavior and continue to archive eligible non-archived conversations according to existing Folder 42 rules.
 
 ### Wordmark and voice transcription
-- Display the PotuzhnoGram wordmark in mixed case ("PotuzhnoGram"), not all uppercase; develop a distinctive branded wordmark without changing the approved app icon.
-- Investigate voice-message transcription into readable text, with Russian and Ukrainian support as initial target languages; provide copyable transcripts and handle long messages.
+- Display the PotuzhnoGram wordmark in mixed case ("PotuzhnoGram"), not all uppercase; develop a distinctive branded wordmark without changing the approved launcher icon.
+- Add offline voice-message and video-note transcription into readable, copyable text. Initial languages: Russian and Ukrainian.
+- Provide one combined ZIP model package containing the Russian and Ukrainian models. The user downloads this single package from inside PotuzhnoGram; it is not an APK and is not installed as a separate app.
+- After the package is activated, prompt the user to test transcription on at least one voice message or video note. Once the models are installed, transcription should work offline without server-side usage quotas.
+- Candidate Vosk models for device testing: Russian small model (about 45 MB) and Ukrainian nano model (about 73 MB). The Ukrainian model's published accuracy is currently marked TBD, so do not claim quality until tested on real recordings.
+- Load only one language model at a time to reduce RAM use. Measure processing speed, memory, battery use, and storage on the Redmi 6 before calling the feature ready.
+- Download and extraction must show progress, verify the package checksum, handle interrupted downloads safely, and install into the app's private storage. Never leave a partially extracted model marked as ready.
+- Support long recordings and both voice notes and round video notes by extracting/decoding their audio into the PCM format required by the recognizer. Keep original media unchanged.
 
 ### Premium-like client features
-- Evaluate free client-side alternatives for Premium-like presentation and reaction capabilities where Telegram's server and API permit them.
-- Do not bypass server-side subscription checks, paid API restrictions, or alter account subscription state.
+- Use the full standard reaction set and other ordinary free client features where Telegram makes them available.
+- For custom/Premium reactions, follow server-provided availability and per-account/per-chat limits. Allow only cases the Telegram API itself accepts, including reacting with a custom reaction already present on a message when Telegram permits it.
+- Do not spoof subscription state, remove server checks, circumvent paid API restrictions, or send unsupported reaction requests.
+- Keep paid Star reactions and other payment-backed features subject to their existing payment and server rules.
 
 ### Private Shield
-- Build a separate end-to-end encrypted messaging mode exclusively between PotuzhnoGram users.
-- Preserve existing Telegram Secret Chats unchanged.
-- Include key verification, encrypted text and media, message expiry, trusted-device management, and client-side restrictions on copying/exporting/screenshots where supported.
-- Keep Private Shield completely isolated from Folder 42; protected message content must never be archived there.
-- Do not promise absolute prevention of capture on a recipient-controlled or modified device.
+- Build a separate end-to-end encrypted mode exclusively between PotuzhnoGram users; preserve Telegram Secret Chats unchanged.
+- Do not invent a cryptographic protocol. Select and review a maintained, independently audited protocol implementation that is compatible with this Android project and its toolchain before integration.
+- Require authenticated identity-key verification (for example, fingerprint or QR comparison), per-device keys, signed prekeys/session establishment, forward secrecy, and a ratcheting message-key lifecycle.
+- Encrypt text and attachments on the sending device. The relay/server may handle ciphertext and delivery metadata but must not receive message plaintext or attachment keys.
+- Include message expiry, trusted-device listing and revocation, and secure local key storage.
+- Keep Private Shield completely isolated from Folder 42: never archive protected text, media, edits, deletions, notifications, or history copies.
+- Apply Android screenshot/copy/export restrictions where technically supported, but treat them as best-effort only. Never promise absolute prevention of capture on a recipient-controlled, rooted, modified, or externally recorded device.
+- Keep Private Shield as a separately scoped project until protocol choice, key directory/prekey delivery, multi-device behavior, backup/recovery, and security review are documented and tested. Do not claim production-grade E2EE before independent review.

@@ -261,7 +261,9 @@ public final class Folder42ArchiveManager {
                     }
                     for (TLRPC.Message message : messages) {
                         if (message == null || message.id == 0 || isOwnMessage(message, ownUserId)) continue;
-                        long senderId = ownUserId;
+                        // Unknown author in a group/channel must not default to our own ID.
+                        // Outgoing messages are already excluded by isOwnMessage above.
+                        long senderId = 0;
                         if (message.from_id != null) {
                             if (message.from_id.user_id != 0) senderId = message.from_id.user_id;
                             else if (message.from_id.channel_id != 0) senderId = -message.from_id.channel_id;
