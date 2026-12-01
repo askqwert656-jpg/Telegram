@@ -160,6 +160,29 @@ public class Folder42Activity extends BaseFragment {
                 .show();
     }
 
+    private boolean isInStandardArchive(long dialogId) {
+        TLRPC.Dialog dialog = getMessagesController().dialogs_dict.get(dialogId);
+        if (dialog != null && dialog.folder_id == 1) return true;
+        ArrayList<TLRPC.Dialog> archivedDialogs = getMessagesController().getDialogs(1);
+        if (archivedDialogs != null) {
+            for (TLRPC.Dialog archivedDialog : archivedDialogs) {
+                if (archivedDialog != null && archivedDialog.id == dialogId) return true;
+            }
+        }
+        return false;
+    }
+
+    private void deleteFolder42MediaDirectory(java.io.File directory) {
+        if (directory == null || !directory.exists()) return;
+        if (directory.isDirectory()) {
+            java.io.File[] children = directory.listFiles();
+            if (children != null) {
+                for (java.io.File child : children) deleteFolder42MediaDirectory(child);
+            }
+        }
+        directory.delete();
+    }
+
     private void openChatPicker() {
         Bundle args = new Bundle();
         args.putBoolean("onlySelect", true);
@@ -181,6 +204,14 @@ public class Folder42Activity extends BaseFragment {
                 } else {
                     TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
                     if (chat != null) {
+                        if (chat.broadcast && isInStandardArchive(dialogId)) {
+                            Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                            Context parent = getParentActivity();
+                            if (parent != null) {
+                                Toast.makeText(parent, "Каналы из обычного Архива не сохраняются в Папку № 42", Toast.LENGTH_SHORT).show();
+                            }
+                            continue;
+                        }
                         title = chat.title;
                         chatType = chat.broadcast ? 2 : 1;
                     }
@@ -267,9 +298,27 @@ public class Folder42Activity extends BaseFragment {
     }
 
     private void loadChats() {
-        if (getParentActivity() != null) Folder42ArchiveManager.cleanupExpiredMessages(getParentActivity());
+        Context parent = getParentActivity();
+        if (parent != null) Folder42ArchiveManager.cleanupExpiredMessages(parent);
+        final java.util.HashSet<String> archivedChannelIds = new java.util.HashSet<>();
+        ArrayList<TLRPC.Dialog> archivedDialogs = getMessagesController().getDialogs(1);
+        if (archivedDialogs != null) {
+            for (TLRPC.Dialog dialog : archivedDialogs) {
+                if (dialog == null || dialog.id >= 0) continue;
+                TLRPC.Chat chat = getMessagesController().getChat(-dialog.id);
+                if (chat != null && chat.broadcast) archivedChannelIds.add(String.valueOf(dialog.id));
+            }
+        }
+        final Context appContext = parent == null ? null : parent.getApplicationContext();
         databaseExecutor.execute(() -> {
-            Folder42Database db = Folder42Database.getInstance(getParentActivity());
+            if (appContext == null) return;
+            Folder42Database db = Folder42Database.getInstance(appContext);
+            for (String channelId : db.folder42Dao().getChannelChatIds()) {
+                if (archivedChannelIds.contains(channelId)) {
+                    db.folder42Dao().removeChat(channelId);
+                    deleteFolder42MediaDirectory(new java.io.File(appContext.getFilesDir(), "folder42_media/" + channelId));
+                }
+            }
             List<ArchivedChatEntity> result = db.folder42Dao().getChats();
             AndroidUtilities.runOnUIThread(() -> {
                 if (adapter == null || fragmentView == null) return;

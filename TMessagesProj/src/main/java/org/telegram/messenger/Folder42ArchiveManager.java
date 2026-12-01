@@ -40,6 +40,38 @@ public final class Folder42ArchiveManager {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putInt(KEY_RETENTION_DAYS, Math.max(0, days)).apply();
     }
 
+    public static void removeChatFromArchive(long dialogId) {
+        if (dialogId == 0 || ApplicationLoader.applicationContext == null) return;
+        final android.content.Context appContext = ApplicationLoader.applicationContext.getApplicationContext();
+        final String chatId = String.valueOf(dialogId);
+        executor.execute(() -> {
+            try {
+                Folder42Database db = Folder42Database.getInstance(appContext);
+                db.runInTransaction(() -> db.folder42Dao().removeChat(chatId));
+                deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media/" + dialogId));
+                BackupAgent.requestBackup();
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
+    private static void deleteFolder42Directory(File directory) {
+        if (directory == null || !directory.exists()) return;
+        if (directory.isDirectory()) {
+            File[] children = directory.listFiles();
+            if (children != null) {
+                for (File child : children) deleteFolder42Directory(child);
+            }
+        }
+        directory.delete();
+    }
+
+    private static boolean isOwnMessage(TLRPC.Message message, long ownUserId) {
+        return message != null && (message.out ||
+                (message.from_id != null && message.from_id.user_id == ownUserId));
+    }
+
     public static void cleanupExpiredMessages(android.content.Context context) {
         if (context == null) return;
         final int retentionDays = getRetentionDays(context);
@@ -197,8 +229,10 @@ public final class Folder42ArchiveManager {
             try {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 Map<Integer, Future<String>> mediaTasks = new HashMap<>();
+                cleanupExpiredMessagesNow(db);
                 for (TLRPC.Message message : messages) {
-                    if (message == null || message.id == 0 || MessageObject.getMedia(message) == null) continue;
+                    if (message == null || message.id == 0 || isOwnMessage(message, ownUserId) ||
+                            MessageObject.getMedia(message) == null) continue;
                     mediaTasks.put(message.id, mediaExecutor.submit(() -> archiveMessageMedia(account, dialogId, message)));
                 }
 
@@ -226,7 +260,7 @@ public final class Folder42ArchiveManager {
                         db.folder42Dao().clearFullMessages(chatId);
                     }
                     for (TLRPC.Message message : messages) {
-                        if (message == null || message.id == 0) continue;
+                        if (message == null || message.id == 0 || isOwnMessage(message, ownUserId)) continue;
                         long senderId = ownUserId;
                         if (message.from_id != null) {
                             if (message.from_id.user_id != 0) senderId = message.from_id.user_id;

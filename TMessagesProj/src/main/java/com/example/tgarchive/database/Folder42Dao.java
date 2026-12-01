@@ -25,6 +25,9 @@ public interface Folder42Dao {
     @Query("SELECT * FROM folder42_chats WHERE is_active = 1 ORDER BY last_synced_at DESC, added_at DESC")
     List<ArchivedChatEntity> getChats();
 
+    @Query("SELECT chat_id FROM folder42_chats WHERE chat_type = 2")
+    List<String> getChannelChatIds();
+
     @Query("SELECT * FROM folder42_chats WHERE chat_id = :chatId LIMIT 1")
     ArchivedChatEntity getChat(String chatId);
 
@@ -64,7 +67,7 @@ public interface Folder42Dao {
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0)")
     int removeEditsFromSender(long senderId);
 
-    @Query("DELETE FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0")
+    @Query("DELETE FROM folder42_messages WHERE sender_id = :senderId")
     int removeMessagesFromSender(long senderId);
 
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id = :recordId")

@@ -12086,9 +12086,26 @@ public class MessagesStorage extends BaseController {
 
     }
 
+    private boolean isFolder42ArchivedChannel(long dialogId) {
+        if (dialogId >= 0 || database == null) return false;
+        TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
+        if (chat == null || !chat.broadcast) return false;
+        SQLiteCursor cursor = null;
+        try {
+            cursor = database.queryFinalized("SELECT folder_id FROM dialogs WHERE did = " + dialogId);
+            return cursor.next() && cursor.intValue(0) == 1;
+        } catch (Exception e) {
+            FileLog.e(e);
+            return false;
+        } finally {
+            if (cursor != null) cursor.dispose();
+        }
+    }
+
     private void saveFolder42Baselines(ArrayList<TLRPC.Message> messages) {
         if (messages == null || messages.isEmpty()) return;
         final long selfId = getUserConfig().getClientUserId();
+        LongSparseArray<Boolean> archivedChannelCache = new LongSparseArray<>();
         for (TLRPC.Message message : messages) {
             if (message == null || message.id <= 0) continue;
             long dialogId = MessageObject.getDialogId(message);
@@ -12106,6 +12123,17 @@ public class MessagesStorage extends BaseController {
                 if (chat != null) {
                     title = chat.title;
                     chatType = chat.broadcast ? 2 : 1;
+                }
+                if (chatType == 2) {
+                    Boolean archived = archivedChannelCache.get(dialogId);
+                    if (archived == null) {
+                        archived = isFolder42ArchivedChannel(dialogId);
+                        archivedChannelCache.put(dialogId, archived);
+                    }
+                    if (archived) {
+                        Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                        continue;
+                    }
                 }
             }
             String media = message.media == null ? null : message.media.getClass().getSimpleName();
@@ -14863,7 +14891,11 @@ public class MessagesStorage extends BaseController {
                     while (cursor.next()) {
                         long did = cursor.longValue(0);
                         int mid = cursor.intValue(5);
-                        Folder42ArchiveManager.recordDelete(did, null, did < 0 ? 1 : 0, mid, System.currentTimeMillis());
+                        if (isFolder42ArchivedChannel(did)) {
+                            Folder42ArchiveManager.removeChatFromArchive(did);
+                        } else {
+                            Folder42ArchiveManager.recordDelete(did, null, did < 0 ? 1 : 0, mid, System.currentTimeMillis());
+                        }
                         unknownMessages.remove((Integer) mid);
                         ArrayList<Integer> mids = messagesByDialogs.get(did);
                         if (mids == null) {
