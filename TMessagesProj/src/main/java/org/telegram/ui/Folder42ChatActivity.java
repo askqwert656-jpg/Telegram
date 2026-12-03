@@ -28,6 +28,7 @@ import com.example.tgarchive.database.MessageEditEntity;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -45,7 +46,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Displays only messages belonging to the selected Folder 42 chat. */
-public class Folder42ChatActivity extends BaseFragment {
+public class Folder42ChatActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
     private final String chatId;
     private final String chatTitle;
     private final long targetMessageId;
@@ -56,7 +57,9 @@ public class Folder42ChatActivity extends BaseFragment {
     private TextView emptyView;
     private TextView eventsTab;
     private TextView fullCopyTab;
+    private TextView profileButton;
     private boolean showingFullCopy;
+    private boolean languageObserverAdded;
 
     public Folder42ChatActivity(String chatId, String chatTitle) {
         this(chatId, chatTitle, 0);
@@ -109,7 +112,7 @@ public class Folder42ChatActivity extends BaseFragment {
         root.addView(tabs, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.TOP));
         updateTabs();
 
-        TextView profileButton = new TextView(context);
+        profileButton = new TextView(context);
         profileButton.setText(LocaleController.getString(chatId.startsWith("-") ? "Folder42ChatInfoLink" : "Folder42ProfileLink", chatId.startsWith("-") ? R.string.Folder42ChatInfoLink : R.string.Folder42ProfileLink));
         profileButton.setTextSize(14);
         profileButton.setGravity(Gravity.CENTER_VERTICAL);
@@ -141,6 +144,7 @@ public class Folder42ChatActivity extends BaseFragment {
         emptyView.setVisibility(View.GONE);
 
         fragmentView = root;
+        observeLanguageChanges();
         loadMessages();
         return fragmentView;
     }
@@ -245,22 +249,86 @@ public class Folder42ChatActivity extends BaseFragment {
         });
     }
 
+    private void observeLanguageChanges() {
+        if (!languageObserverAdded) {
+            NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.reloadInterface);
+            languageObserverAdded = true;
+        }
+    }
+
+    private void updateLocalizedUi() {
+        if (eventsTab != null) eventsTab.setText(LocaleController.getString("Folder42TabEvents", R.string.Folder42TabEvents));
+        if (fullCopyTab != null) fullCopyTab.setText(LocaleController.getString("Folder42TabFullCopy", R.string.Folder42TabFullCopy));
+        if (profileButton != null) {
+            profileButton.setText(LocaleController.getString(chatId.startsWith("-") ? "Folder42ChatInfoLink" : "Folder42ProfileLink", chatId.startsWith("-") ? R.string.Folder42ChatInfoLink : R.string.Folder42ProfileLink));
+        }
+        if (emptyView != null) {
+            emptyView.setText(LocaleController.getString(showingFullCopy ? "Folder42EmptyFullCopy" : "Folder42EmptyEvents", showingFullCopy ? R.string.Folder42EmptyFullCopy : R.string.Folder42EmptyEvents));
+        }
+        updateTabs();
+        if (adapter != null) adapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.reloadInterface) updateLocalizedUi();
+    }
+
+    private String getSenderLabel(long senderId) {
+        long ownUserId = UserConfig.getInstance(currentAccount).clientUserId;
+        if (senderId == ownUserId) {
+            return LocaleController.getString("Folder42You", R.string.Folder42You);
+        }
+        if (senderId > 0) {
+            TLRPC.User user = getMessagesController().getUser(senderId);
+            if (user != null && user.username != null && !user.username.trim().isEmpty()) {
+                return "@" + user.username;
+            }
+        } else if (senderId < 0) {
+            TLRPC.Chat senderChat = getMessagesController().getChat(-senderId);
+            if (senderChat != null && senderChat.username != null && !senderChat.username.trim().isEmpty()) {
+                return "@" + senderChat.username;
+            }
+        }
+        if (senderId == 0) {
+            return LocaleController.getString("Folder42UnknownSender", R.string.Folder42UnknownSender);
+        }
+        return LocaleController.formatString(R.string.Folder42SenderId, Math.abs(senderId));
+    }
+
+    private boolean isGeneratedAttachmentText(ArchivedMessageEntity message) {
+        if (message == null || message.mediaMetadata == null || message.text == null) return false;
+        return message.text.startsWith("Вложение: ") || message.text.startsWith("Attachment: ") || message.text.startsWith("Вкладення: ");
+    }
+
+    private String getLocalizedMessageText(ArchivedMessageEntity message) {
+        if (message == null || message.text == null) return "";
+        if (isGeneratedAttachmentText(message)) {
+            int separator = message.text.indexOf(": ");
+            return LocaleController.getString("Folder42AttachmentPrefix", R.string.Folder42AttachmentPrefix) + message.text.substring(separator + 2);
+        }
+        if ("Сообщение без текста".equals(message.text) || "Message without text".equals(message.text) || "Повідомлення без тексту".equals(message.text)) {
+            return LocaleController.getString("Folder42MessageWithoutText", R.string.Folder42MessageWithoutText);
+        }
+        return message.text;
+    }
+
     private void showMessageHistory(ArchivedMessageEntity message) {
         databaseExecutor.execute(() -> {
             List<MessageEditEntity> edits = Folder42Database.getInstance(getParentActivity()).folder42Dao().getEdits(message.recordId);
             AndroidUtilities.runOnUIThread(() -> {
                 Context context = getParentActivity();
                 if (context == null) return;
-                StringBuilder history = new StringBuilder(LocaleController.getString("Folder42SavedText", R.string.Folder42SavedText)).append(message.text);
+                StringBuilder history = new StringBuilder(LocaleController.getString("Folder42SavedText", R.string.Folder42SavedText)).append(getLocalizedMessageText(message));
                 if (edits != null) {
                     for (MessageEditEntity edit : edits) {
                         history.append("\n\n").append(LocaleController.getString("Folder42EditedAt", R.string.Folder42EditedAt)).append(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(edit.editedAt))).append("\n").append(LocaleController.getString("Folder42Before", R.string.Folder42Before)).append(edit.previousText).append("\n").append(LocaleController.getString("Folder42After", R.string.Folder42After)).append(edit.newText);
                     }
                 }
                 if (message.archiveType == 1) {
-                    String author = message.senderId == UserConfig.getInstance(currentAccount).clientUserId ? "Вы" : "Собеседник";
+                    String author = getSenderLabel(message.senderId);
                     String mediaPath = getArchivedMediaPath(message.mediaMetadata);
-                    String details = LocaleController.getString("Folder42Sender", R.string.Folder42Sender) + author + "\n\n" + (message.text == null ? "" : message.text);
+                    String details = LocaleController.getString("Folder42Sender", R.string.Folder42Sender) + author + "\n\n" + getLocalizedMessageText(message);
                     if (mediaPath != null) {
                         details += "\n\n" + LocaleController.getString("Folder42AttachmentSaved", R.string.Folder42AttachmentSaved);
                     } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
@@ -277,7 +345,7 @@ public class Folder42ChatActivity extends BaseFragment {
                     dialog.show();
                     return;
                 }
-                if (message.deletedAt != null) history.append("\n\nСообщение удалено.");
+                if (message.deletedAt != null) history.append("\n\n").append(LocaleController.getString("Folder42MessageDeleted", R.string.Folder42MessageDeleted));
                 new AlertDialog.Builder(context).setTitle(LocaleController.getString("Folder42MessageDossier", R.string.Folder42MessageDossier)).setMessage(history.toString())
                         .setNeutralButton(LocaleController.getString("Folder42DeleteFromArchive", R.string.Folder42DeleteFromArchive), (dialog, which) -> deleteArchivedMessage(message))
                         .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null).show();
@@ -287,6 +355,7 @@ public class Folder42ChatActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        updateLocalizedUi();
         if (adapter != null) {
             loadMessages();
         }
@@ -294,6 +363,10 @@ public class Folder42ChatActivity extends BaseFragment {
 
     @Override
     public void onFragmentDestroy() {
+        if (languageObserverAdded) {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reloadInterface);
+            languageObserverAdded = false;
+        }
         super.onFragmentDestroy();
         databaseExecutor.shutdown();
         adapter = null;
@@ -359,8 +432,8 @@ public class Folder42ChatActivity extends BaseFragment {
             ArchivedMessageEntity message = messages.get(position);
             boolean outgoing = message.senderId == UserConfig.getInstance(currentAccount).clientUserId;
             holder.row.setGravity((outgoing ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
-            boolean hasText = message.text != null && !message.text.trim().isEmpty() && !message.text.startsWith("Вложение:");
-            holder.body.setText(hasText ? message.text : "");
+            boolean hasText = message.text != null && !message.text.trim().isEmpty() && !isGeneratedAttachmentText(message);
+            holder.body.setText(hasText ? getLocalizedMessageText(message) : "");
             holder.body.setVisibility(hasText ? View.VISIBLE : View.GONE);
             String mediaPath = getArchivedMediaPath(message.mediaMetadata);
             holder.preview.setImageDrawable(null);

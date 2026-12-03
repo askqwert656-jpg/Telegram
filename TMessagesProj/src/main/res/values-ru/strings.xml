@@ -316,4 +316,17 @@
     <string name="PotuzhnoGramGiftFeedEmpty">Пока нет полученных подарков.</string>
     <string name="PotuzhnoGramGiftItem">Подарок</string>
     <string name="PotuzhnoGramGiftValue">Стоимость: %1$s звёзд</string>
+    <string name="Folder42AddConversationDescription">Добавить переписку</string>
+    <string name="Folder42NotificationsDescription">Уведомления Папки № 42</string>
+    <string name="Folder42RetentionDescription">Срок хранения переписок</string>
+    <string name="Folder42ArchivedChannelExcluded">Каналы из обычного Архива нельзя сохранять в Папку № 42</string>
+    <string name="Folder42ConversationFallbackTitle">Переписка %1$s</string>
+    <string name="Folder42ChannelSubtitle">Канал · сохранённые события</string>
+    <string name="Folder42GroupSubtitle">Группа · сохранённые события</string>
+    <string name="Folder42PrivateSubtitle">Личная переписка · сохранённые события</string>
+    <string name="Folder42You">Вы</string>
+    <string name="Folder42SenderId">ID: %1$d</string>
+    <string name="Folder42UnknownSender">Неизвестный отправитель</string>
+    <string name="Folder42AttachmentPrefix">Вложение: </string>
+    <string name="Folder42SaveFailed">Не удалось сохранить историю переписки. Попробуй ещё раз.</string>
 </resources>

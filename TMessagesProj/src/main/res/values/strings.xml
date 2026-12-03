@@ -11732,4 +11732,17 @@
     <string name="PotuzhnoGramGiftFeedEmpty">No gifts have been received yet.</string>
     <string name="PotuzhnoGramGiftItem">Gift</string>
     <string name="PotuzhnoGramGiftValue">Value: %1$s Stars</string>
+    <string name="Folder42AddConversationDescription">Add conversation</string>
+    <string name="Folder42NotificationsDescription">Folder 42 notifications</string>
+    <string name="Folder42RetentionDescription">Conversation retention</string>
+    <string name="Folder42ArchivedChannelExcluded">Channels in the regular Archive cannot be saved to Folder 42</string>
+    <string name="Folder42ConversationFallbackTitle">Conversation %1$s</string>
+    <string name="Folder42ChannelSubtitle">Channel · saved events</string>
+    <string name="Folder42GroupSubtitle">Group · saved events</string>
+    <string name="Folder42PrivateSubtitle">Private conversation · saved events</string>
+    <string name="Folder42You">You</string>
+    <string name="Folder42SenderId">ID: %1$d</string>
+    <string name="Folder42UnknownSender">Unknown sender</string>
+    <string name="Folder42AttachmentPrefix">Attachment: </string>
+    <string name="Folder42SaveFailed">Could not save the conversation history. Please try again.</string>
 </resources>

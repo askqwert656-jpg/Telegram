@@ -109,7 +109,7 @@ public final class Folder42ArchiveManager {
             return;
         }
         final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? "Переписка " + chatId : chatTitle;
+        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         final String safeText = text == null ? "" : text;
         executor.execute(() -> {
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
@@ -221,7 +221,7 @@ public final class Folder42ArchiveManager {
             return;
         }
         final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? "Переписка " + chatId : chatTitle;
+        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         final long ownUserId = UserConfig.getInstance(account).clientUserId;
         executor.execute(() -> {
             ExecutorService mediaExecutor = Executors.newFixedThreadPool(4);
@@ -231,8 +231,7 @@ public final class Folder42ArchiveManager {
                 Map<Integer, Future<String>> mediaTasks = new HashMap<>();
                 cleanupExpiredMessagesNow(db);
                 for (TLRPC.Message message : messages) {
-                    if (message == null || message.id == 0 || isOwnMessage(message, ownUserId) ||
-                            MessageObject.getMedia(message) == null) continue;
+                    if (message == null || message.id == 0 || MessageObject.getMedia(message) == null) continue;
                     mediaTasks.put(message.id, mediaExecutor.submit(() -> archiveMessageMedia(account, dialogId, message)));
                 }
 
@@ -260,15 +259,17 @@ public final class Folder42ArchiveManager {
                         db.folder42Dao().clearFullMessages(chatId);
                     }
                     for (TLRPC.Message message : messages) {
-                        if (message == null || message.id == 0 || isOwnMessage(message, ownUserId)) continue;
-                        // Unknown author in a group/channel must not default to our own ID.
-                        // Outgoing messages are already excluded by isOwnMessage above.
+                        if (message == null || message.id == 0) continue;
+                        // A manual full-history copy deliberately includes both sides of the conversation.
+                        // Keep the current account ID for outgoing messages so they render on the right.
                         long senderId = 0;
-                        if (message.from_id != null) {
+                        if (message.out || (message.from_id != null && message.from_id.user_id == ownUserId)) {
+                            senderId = ownUserId;
+                        } else if (message.from_id != null) {
                             if (message.from_id.user_id != 0) senderId = message.from_id.user_id;
                             else if (message.from_id.channel_id != 0) senderId = -message.from_id.channel_id;
                             else if (message.from_id.chat_id != 0) senderId = -message.from_id.chat_id;
-                        } else if (!message.out && dialogId > 0) {
+                        } else if (dialogId > 0) {
                             senderId = dialogId;
                         }
                         String body = message.message == null ? "" : message.message;
@@ -278,9 +279,9 @@ public final class Folder42ArchiveManager {
                         }
                         if (TextUtils.isEmpty(body) && media != null) {
                             int separator = media.indexOf('|');
-                            body = "Вложение: " + (separator >= 0 ? media.substring(0, separator) : media);
+                            body = LocaleController.getString("Folder42AttachmentPrefix", R.string.Folder42AttachmentPrefix) + (separator >= 0 ? media.substring(0, separator) : media);
                         }
-                        if (TextUtils.isEmpty(body)) body = "Сообщение без текста";
+                        if (TextUtils.isEmpty(body)) body = LocaleController.getString("Folder42MessageWithoutText", R.string.Folder42MessageWithoutText);
                         db.folder42Dao().insertMessage(new ArchivedMessageEntity(
                                 "full:" + chatId + ":" + message.id, chatId, message.id, senderId,
                                 body, message.date, 0, null, media, 1));
@@ -294,7 +295,7 @@ public final class Folder42ArchiveManager {
                     android.content.Context context = ApplicationLoader.applicationContext;
                     if (context != null) {
                         android.widget.Toast.makeText(context,
-                                "Не удалось сохранить историю. Попробуй ещё раз.",
+                                LocaleController.getString("Folder42SaveFailed", R.string.Folder42SaveFailed),
                                 android.widget.Toast.LENGTH_LONG).show();
                     }
                 });
@@ -313,7 +314,7 @@ public final class Folder42ArchiveManager {
             return;
         }
         final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? "Переписка " + chatId : chatTitle;
+        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         final String safeText = newText == null ? "" : newText;
         executor.execute(() -> {
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
@@ -371,7 +372,7 @@ public final class Folder42ArchiveManager {
             return;
         }
         final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? "Переписка " + chatId : chatTitle;
+        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         executor.execute(() -> {
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
             cleanupExpiredMessagesNow(db);

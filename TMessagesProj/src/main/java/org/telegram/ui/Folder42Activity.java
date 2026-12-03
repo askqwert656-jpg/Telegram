@@ -25,6 +25,7 @@ import com.example.tgarchive.database.Folder42Database;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.messenger.Folder42Notifications;
 import org.telegram.messenger.Folder42ArchiveManager;
@@ -46,11 +47,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Independent chat list for the local Folder 42 archive. */
-public class Folder42Activity extends BaseFragment {
+public class Folder42Activity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
     private final ExecutorService databaseExecutor = Executors.newSingleThreadExecutor();
     private final ArrayList<ArchivedChatEntity> chats = new ArrayList<>();
     private ChatAdapter adapter;
     private TextView emptyView;
+    private TextView folderDescription;
+    private org.telegram.ui.ActionBar.ActionBarMenuItem addChatItem;
+    private org.telegram.ui.ActionBar.ActionBarMenuItem notificationsItem;
+    private org.telegram.ui.ActionBar.ActionBarMenuItem retentionItem;
+    private boolean languageObserverAdded;
 
     @Override
     public View createView(Context context) {
@@ -64,11 +70,11 @@ public class Folder42Activity extends BaseFragment {
             }
         });
         ActionBarMenu menu = actionBar.createMenu();
-        org.telegram.ui.ActionBar.ActionBarMenuItem addChatItem = menu.addItem(1, R.drawable.msg_add);
-        addChatItem.setContentDescription("Добавить переписку");
+        addChatItem = menu.addItem(1, R.drawable.msg_add);
+        addChatItem.setContentDescription(LocaleController.getString("Folder42AddConversationDescription", R.string.Folder42AddConversationDescription));
         addChatItem.setOnClickListener(v -> openChatPicker());
-        org.telegram.ui.ActionBar.ActionBarMenuItem notificationsItem = menu.addItem(2, R.drawable.msg_notifications);
-        notificationsItem.setContentDescription("Уведомления Папки № 42");
+        notificationsItem = menu.addItem(2, R.drawable.msg_notifications);
+        notificationsItem.setContentDescription(LocaleController.getString("Folder42NotificationsDescription", R.string.Folder42NotificationsDescription));
         notificationsItem.setOnClickListener(v -> {
                     boolean enabled = !Folder42Notifications.areEnabled(context);
                     Folder42Notifications.setEnabled(context, enabled);
@@ -80,8 +86,8 @@ public class Folder42Activity extends BaseFragment {
                     }
                     Toast.makeText(context, LocaleController.getString(enabled ? "Folder42NotificationEnabled" : "Folder42NotificationDisabled", enabled ? R.string.Folder42NotificationEnabled : R.string.Folder42NotificationDisabled), Toast.LENGTH_SHORT).show();
                 });
-        org.telegram.ui.ActionBar.ActionBarMenuItem retentionItem = menu.addItem(3, R.drawable.msg_settings);
-        retentionItem.setContentDescription("Срок хранения переписок");
+        retentionItem = menu.addItem(3, R.drawable.msg_settings);
+        retentionItem.setContentDescription(LocaleController.getString("Folder42RetentionDescription", R.string.Folder42RetentionDescription));
         retentionItem.setOnClickListener(v -> showRetentionDialog(context));
         if (Folder42Notifications.areEnabled(context) && Folder42Notifications.shouldRequestPermission(context) && getParentActivity() != null) {
             ActivityCompat.requestPermissions(getParentActivity(),
@@ -110,7 +116,7 @@ public class Folder42Activity extends BaseFragment {
         folderDescriptionRow.addView(descriptionAccent,
                 new LinearLayout.LayoutParams(AndroidUtilities.dp(3), AndroidUtilities.dp(20)));
 
-        TextView folderDescription = new TextView(context);
+        folderDescription = new TextView(context);
         folderDescription.setText(LocaleController.getString("Folder42Description", R.string.Folder42Description));
         folderDescription.setTextSize(12);
         folderDescription.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -138,8 +144,40 @@ public class Folder42Activity extends BaseFragment {
         emptyView.setVisibility(View.GONE);
 
         fragmentView = root;
+        observeLanguageChanges();
         loadChats();
         return fragmentView;
+    }
+
+    private void observeLanguageChanges() {
+        if (!languageObserverAdded) {
+            NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.reloadInterface);
+            languageObserverAdded = true;
+        }
+    }
+
+    private void updateLocalizedUi() {
+        if (folderDescription != null) {
+            folderDescription.setText(LocaleController.getString("Folder42Description", R.string.Folder42Description));
+        }
+        if (emptyView != null) {
+            emptyView.setText(LocaleController.getString("Folder42EmptyList", R.string.Folder42EmptyList));
+        }
+        if (addChatItem != null) {
+            addChatItem.setContentDescription(LocaleController.getString("Folder42AddConversationDescription", R.string.Folder42AddConversationDescription));
+        }
+        if (notificationsItem != null) {
+            notificationsItem.setContentDescription(LocaleController.getString("Folder42NotificationsDescription", R.string.Folder42NotificationsDescription));
+        }
+        if (retentionItem != null) {
+            retentionItem.setContentDescription(LocaleController.getString("Folder42RetentionDescription", R.string.Folder42RetentionDescription));
+        }
+        if (adapter != null) adapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.reloadInterface) updateLocalizedUi();
     }
 
     private void showRetentionDialog(Context context) {
@@ -208,7 +246,7 @@ public class Folder42Activity extends BaseFragment {
                             Folder42ArchiveManager.removeChatFromArchive(dialogId);
                             Context parent = getParentActivity();
                             if (parent != null) {
-                                Toast.makeText(parent, "Каналы из обычного Архива не сохраняются в Папку № 42", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(parent, LocaleController.getString("Folder42ArchivedChannelExcluded", R.string.Folder42ArchivedChannelExcluded), Toast.LENGTH_SHORT).show();
                             }
                             continue;
                         }
@@ -216,7 +254,7 @@ public class Folder42Activity extends BaseFragment {
                         chatType = chat.broadcast ? 2 : 1;
                     }
                 }
-                if (title.isEmpty()) title = "Чат " + chatId;
+                if (title.isEmpty()) title = LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId);
                 final String savedTitle = title;
                 final int savedType = chatType;
                 loadFullConversationFromServer(dialogId, savedTitle, savedType);
@@ -333,6 +371,7 @@ public class Folder42Activity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        updateLocalizedUi();
         if (adapter != null) {
             loadChats();
         }
@@ -340,6 +379,10 @@ public class Folder42Activity extends BaseFragment {
 
     @Override
     public void onFragmentDestroy() {
+        if (languageObserverAdded) {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reloadInterface);
+            languageObserverAdded = false;
+        }
         super.onFragmentDestroy();
         databaseExecutor.shutdown();
         adapter = null;
@@ -394,7 +437,11 @@ public class Folder42Activity extends BaseFragment {
         public void onBindViewHolder(ChatHolder holder, int position) {
             ArchivedChatEntity chat = chats.get(position);
             holder.title.setText(chat.title);
-            holder.subtitle.setText(chat.chatType == 2 ? "Канал · сохранённые события" : chat.chatType == 1 ? "Группа · сохранённые события" : "Личная переписка · сохранённые события");
+            holder.subtitle.setText(chat.chatType == 2
+                    ? LocaleController.getString("Folder42ChannelSubtitle", R.string.Folder42ChannelSubtitle)
+                    : chat.chatType == 1
+                    ? LocaleController.getString("Folder42GroupSubtitle", R.string.Folder42GroupSubtitle)
+                    : LocaleController.getString("Folder42PrivateSubtitle", R.string.Folder42PrivateSubtitle));
             String name = chat.title == null ? "?" : chat.title.trim();
             holder.fallbackAvatar.setText(name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.getDefault()));
             holder.fallbackAvatar.setVisibility(View.VISIBLE);

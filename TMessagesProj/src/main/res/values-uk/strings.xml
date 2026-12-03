@@ -329,4 +329,17 @@
     <string name="PotuzhnoGramGiftFeedEmpty">Поки немає отриманих подарунків.</string>
     <string name="PotuzhnoGramGiftItem">Подарунок</string>
     <string name="PotuzhnoGramGiftValue">Вартість: %1$s зірок</string>
+    <string name="Folder42AddConversationDescription">Додати листування</string>
+    <string name="Folder42NotificationsDescription">Сповіщення Папки № 42</string>
+    <string name="Folder42RetentionDescription">Термін зберігання листування</string>
+    <string name="Folder42ArchivedChannelExcluded">Канали зі звичайного Архіву не можна зберігати до Папки № 42</string>
+    <string name="Folder42ConversationFallbackTitle">Листування %1$s</string>
+    <string name="Folder42ChannelSubtitle">Канал · збережені події</string>
+    <string name="Folder42GroupSubtitle">Група · збережені події</string>
+    <string name="Folder42PrivateSubtitle">Особисте листування · збережені події</string>
+    <string name="Folder42You">Ви</string>
+    <string name="Folder42SenderId">ID: %1$d</string>
+    <string name="Folder42UnknownSender">Невідомий відправник</string>
+    <string name="Folder42AttachmentPrefix">Вкладення: </string>
+    <string name="Folder42SaveFailed">Не вдалося зберегти історію листування. Спробуй ще раз.</string>
 </resources>

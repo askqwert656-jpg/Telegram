@@ -67,7 +67,7 @@ public interface Folder42Dao {
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0)")
     int removeEditsFromSender(long senderId);
 
-    @Query("DELETE FROM folder42_messages WHERE sender_id = :senderId")
+    @Query("DELETE FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0")
     int removeMessagesFromSender(long senderId);
 
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id = :recordId")
