@@ -329,4 +329,11 @@
     <string name="Folder42UnknownSender">Неизвестный отправитель</string>
     <string name="Folder42AttachmentPrefix">Вложение: </string>
     <string name="Folder42SaveFailed">Не удалось сохранить историю переписки. Попробуй ещё раз.</string>
+    <string name="Folder42NotificationTitle">Папка № 42</string>
+    <string name="Folder42NotificationChannelDescription">Уведомления об удалении и изменении сообщений</string>
+    <string name="Folder42NotificationFallbackConversation">Переписка</string>
+    <string name="Folder42NotificationDeletedTitle">Сообщение удалено</string>
+    <string name="Folder42NotificationEditedTitle">Сообщение изменено</string>
+    <string name="Folder42NotificationDeletedText">В переписке «%1$s» удалили сообщение.</string>
+    <string name="Folder42NotificationEditedText">В переписке «%1$s» изменили сообщение.</string>
 </resources>

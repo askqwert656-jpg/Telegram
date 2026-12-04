@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Folder42ArchiveManager {
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private static final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<String>> pendingMedia = new java.util.concurrent.ConcurrentHashMap<>();
     private static final String PREFS = "folder42_archive_settings";
     private static final String KEY_RETENTION_DAYS = "retention_days";
 
@@ -102,45 +104,114 @@ public final class Folder42ArchiveManager {
     }
 
 
-    public static void saveMessage(long dialogId, String chatTitle, int chatType,
-                                   long messageId, long senderId, String text, long date, String mediaMetadata) {
-        if (dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null ||
-                senderId == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
+    public static void saveMessage(int account, long dialogId, String chatTitle, int chatType,
+                                   long messageId, long senderId, String text, long date, TLRPC.Message sourceMessage) {
+        if (dialogId == 0 || messageId == 0 || sourceMessage == null || sourceMessage.id != messageId ||
+                ApplicationLoader.applicationContext == null) {
+            return;
+        }
+        final long ownUserId = UserConfig.getInstance(account).clientUserId;
+        // Automatic Folder 42 baselines deliberately exclude messages sent by the current user.
+        if (senderId == ownUserId || isOwnMessage(sourceMessage, ownUserId)) {
             return;
         }
         final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
+        final String safeTitle = TextUtils.isEmpty(chatTitle)
+                ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId)
+                : chatTitle;
         final String safeText = text == null ? "" : text;
+        final TLRPC.MessageMedia messageMedia = MessageObject.getMedia(sourceMessage);
+        final String mediaType = messageMedia == null ? null : messageMedia.getClass().getSimpleName();
+        final String initialMediaMetadata = mediaType == null ? null : mediaType + "|not_downloaded";
         executor.execute(() -> {
-            Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-            cleanupExpiredMessagesNow(db);
-            final boolean[] changed = {false};
-            db.runInTransaction(() -> {
-                long now = System.currentTimeMillis();
-                db.folder42Dao().insertChat(new ArchivedChatEntity(
-                        chatId, safeTitle, chatType, now, now, false));
-                ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, messageId);
-                if (previous == null) {
-                    db.folder42Dao().insertMessage(new ArchivedMessageEntity(
-                            chatId + ":" + messageId, chatId, messageId, senderId, safeText,
-                            date, 0, null, mediaMetadata));
-                } else if (previous.archiveType == 0 && previous.deletedAt == null &&
-                        !TextUtils.equals(previous.text, safeText)) {
-                    long eventTime = System.currentTimeMillis();
-                    String eventId = chatId + ":" + messageId + ":edit:" + eventTime + ":" + safeText.hashCode();
-                    db.folder42Dao().insertEdit(new MessageEditEntity(
-                            eventId, previous.recordId, previous.text, safeText, eventTime));
-                    db.folder42Dao().updateMessageText(chatId, messageId, safeText, eventTime);
-                    db.folder42Dao().activateChat(chatId, safeTitle, chatType, eventTime);
-                    changed[0] = true;
+            try {
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                cleanupExpiredMessagesNow(db);
+                final boolean[] changed = {false};
+                db.runInTransaction(() -> {
+                    long now = System.currentTimeMillis();
+                    db.folder42Dao().insertChat(new ArchivedChatEntity(
+                            chatId, safeTitle, chatType, now, now, false));
+                    ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, messageId);
+                    if (previous == null) {
+                        db.folder42Dao().insertMessage(new ArchivedMessageEntity(
+                                chatId + ":" + messageId, chatId, messageId, senderId, safeText,
+                                date, 0, null, initialMediaMetadata));
+                    } else if (previous.archiveType == 0 && previous.deletedAt == null &&
+                            !TextUtils.equals(previous.text, safeText)) {
+                        long eventTime = System.currentTimeMillis();
+                        String eventId = chatId + ":" + messageId + ":edit:" + eventTime + ":" + safeText.hashCode();
+                        db.folder42Dao().insertEdit(new MessageEditEntity(
+                                eventId, previous.recordId, previous.text, safeText, eventTime));
+                        db.folder42Dao().updateMessageText(chatId, messageId, safeText, eventTime);
+                        db.folder42Dao().activateChat(chatId, safeTitle, chatType, eventTime);
+                        changed[0] = true;
+                    }
+                });
+                if (mediaType != null) {
+                    scheduleAutomaticMediaArchive(account, dialogId, chatId, messageId, sourceMessage);
                 }
-            });
-            BackupAgent.requestBackup();
-            if (changed[0]) {
-                Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
-                        safeTitle, false, dialogId, (int) messageId);
+                BackupAgent.requestBackup();
+                if (changed[0]) {
+                    Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
+                            safeTitle, false, dialogId, (int) messageId);
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
             }
         });
+    }
+
+    private static String mediaTaskKey(String chatId, long messageId) {
+        return chatId + ":" + messageId;
+    }
+
+    private static void scheduleAutomaticMediaArchive(int account, long dialogId, String chatId,
+                                                      long messageId, TLRPC.Message message) {
+        String key = mediaTaskKey(chatId, messageId);
+        java.util.concurrent.CompletableFuture<String> future = new java.util.concurrent.CompletableFuture<>();
+        if (pendingMedia.putIfAbsent(key, future) != null) return;
+        mediaExecutor.execute(() -> {
+            String metadata = null;
+            try {
+                metadata = archiveMessageMedia(account, dialogId, message);
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                int updated = db.folder42Dao().updateMessageMedia(chatId, messageId, metadata);
+                if (updated > 0) {
+                    BackupAgent.requestBackup();
+                    AndroidUtilities.runOnUIThread(() ->
+                            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
+                } else {
+                    deleteArchivedMediaFile(metadata);
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            } finally {
+                future.complete(metadata);
+                pendingMedia.remove(key, future);
+            }
+        });
+    }
+
+    private static void deleteArchivedMediaFile(String metadata) {
+        if (metadata == null) return;
+        int separator = metadata.indexOf('|');
+        if (separator < 0 || separator == metadata.length() - 1) return;
+        File file = new File(metadata.substring(separator + 1));
+        if (file.isFile()) file.delete();
+    }
+
+    private static void awaitPendingMedia(String chatId, long messageId) {
+        java.util.concurrent.CompletableFuture<String> future = pendingMedia.get(mediaTaskKey(chatId, messageId));
+        if (future == null) return;
+        try {
+            // Media work runs on its own pool, so waiting here never blocks the UI or the media worker.
+            future.get(55, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     private static String archiveMessageMedia(int account, long dialogId, TLRPC.Message message) {
@@ -317,6 +388,7 @@ public final class Folder42ArchiveManager {
         final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         final String safeText = newText == null ? "" : newText;
         executor.execute(() -> {
+            awaitPendingMedia(chatId, messageId);
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
             cleanupExpiredMessagesNow(db);
             final boolean[] changed = {false};
@@ -374,6 +446,7 @@ public final class Folder42ArchiveManager {
         final String chatId = String.valueOf(dialogId);
         final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         executor.execute(() -> {
+            awaitPendingMedia(chatId, messageId);
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
             cleanupExpiredMessagesNow(db);
             ArchivedMessageEntity existing = db.folder42Dao().getMessage(chatId, messageId);

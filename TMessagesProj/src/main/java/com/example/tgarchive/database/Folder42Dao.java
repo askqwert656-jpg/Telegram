@@ -34,7 +34,7 @@ public interface Folder42Dao {
     @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 0 AND (deleted_at IS NOT NULL OR edited_at > 0) ORDER BY date DESC")
     List<ArchivedMessageEntity> getMessages(String chatId);
 
-    @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 1 ORDER BY date DESC, message_id DESC")
+    @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 1 ORDER BY date ASC, message_id ASC")
     List<ArchivedMessageEntity> getFullMessages(String chatId);
 
     @Query("DELETE FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 1")
@@ -51,6 +51,9 @@ public interface Folder42Dao {
 
     @Query("UPDATE folder42_messages SET text = :text, edited_at = :editedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int updateMessageText(String chatId, long messageId, String text, long editedAt);
+
+    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
+    int updateMessageMedia(String chatId, long messageId, String mediaMetadata);
 
     @Query("UPDATE folder42_messages SET deleted_at = :deletedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int markMessageDeleted(String chatId, long messageId, long deletedAt);

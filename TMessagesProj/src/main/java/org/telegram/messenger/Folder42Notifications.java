@@ -44,6 +44,12 @@ public final class Folder42Notifications {
         preferences(context).edit().putBoolean(KEY_ENABLED, enabled).apply();
     }
 
+    public static void updateChannel(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < 26) return;
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) createChannel(manager);
+    }
+
     public static void notifyMessageChanged(Context context, String chatTitle, boolean deleted,
                                             long dialogId, int messageId) {
         if (context == null || !areEnabled(context)) {
@@ -61,11 +67,15 @@ public final class Folder42Notifications {
         }
         createChannel(manager);
 
-        String safeTitle = chatTitle == null || chatTitle.trim().isEmpty() ? "Переписка" : chatTitle;
-        String eventTitle = deleted ? "Сообщение удалено" : "Сообщение отредактировано";
-        String text = deleted
-                ? "В чате «" + safeTitle + "» удалили сообщение"
-                : "В чате «" + safeTitle + "» изменили сообщение";
+        String safeTitle = chatTitle == null || chatTitle.trim().isEmpty()
+                ? LocaleController.getString("Folder42NotificationFallbackConversation", R.string.Folder42NotificationFallbackConversation)
+                : chatTitle;
+        String eventTitle = LocaleController.getString(
+                deleted ? "Folder42NotificationDeletedTitle" : "Folder42NotificationEditedTitle",
+                deleted ? R.string.Folder42NotificationDeletedTitle : R.string.Folder42NotificationEditedTitle);
+        String text = LocaleController.formatString(
+                deleted ? R.string.Folder42NotificationDeletedText : R.string.Folder42NotificationEditedText,
+                safeTitle);
 
         Intent intent = new Intent(context, LaunchActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -81,7 +91,8 @@ public final class Folder42Notifications {
                 : new Notification.Builder(context);
         Notification notification = builder
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("Папка № 42")
+                .setContentTitle(eventTitle)
+                .setSubText(LocaleController.getString("Folder42NotificationTitle", R.string.Folder42NotificationTitle))
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(pendingIntent)
@@ -93,12 +104,17 @@ public final class Folder42Notifications {
     }
 
     private static void createChannel(NotificationManager manager) {
-        if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(CHANNEL_ID) == null) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Папка № 42",
-                    NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("Уведомления об удалении и редактировании сообщений");
-            manager.createNotificationChannel(channel);
+        if (Build.VERSION.SDK_INT < 26) return;
+        String name = LocaleController.getString("Folder42NotificationTitle", R.string.Folder42NotificationTitle);
+        String description = LocaleController.getString("Folder42NotificationChannelDescription", R.string.Folder42NotificationChannelDescription);
+        NotificationChannel channel = manager.getNotificationChannel(CHANNEL_ID);
+        if (channel == null) {
+            channel = new NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_HIGH);
+        } else {
+            channel.setName(name);
         }
+        channel.setDescription(description);
+        manager.createNotificationChannel(channel);
     }
 
     private static SharedPreferences preferences(Context context) {

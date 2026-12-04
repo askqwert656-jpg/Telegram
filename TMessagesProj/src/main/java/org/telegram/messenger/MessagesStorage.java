@@ -12136,9 +12136,8 @@ public class MessagesStorage extends BaseController {
                     }
                 }
             }
-            String media = message.media == null ? null : message.media.getClass().getSimpleName();
-            Folder42ArchiveManager.saveMessage(dialogId, title, chatType, message.id,
-                    senderId, message.message, message.date, media);
+            Folder42ArchiveManager.saveMessage(currentAccount, dialogId, title, chatType, message.id,
+                    senderId, message.message, message.date, message);
         }
     }
 

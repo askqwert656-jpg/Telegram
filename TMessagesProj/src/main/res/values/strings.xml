@@ -11745,4 +11745,11 @@
     <string name="Folder42UnknownSender">Unknown sender</string>
     <string name="Folder42AttachmentPrefix">Attachment: </string>
     <string name="Folder42SaveFailed">Could not save the conversation history. Please try again.</string>
+    <string name="Folder42NotificationTitle">Folder 42</string>
+    <string name="Folder42NotificationChannelDescription">Alerts about deleted and edited messages</string>
+    <string name="Folder42NotificationFallbackConversation">Conversation</string>
+    <string name="Folder42NotificationDeletedTitle">Message deleted</string>
+    <string name="Folder42NotificationEditedTitle">Message edited</string>
+    <string name="Folder42NotificationDeletedText">A message was deleted in “%1$s”.</string>
+    <string name="Folder42NotificationEditedText">A message was edited in “%1$s”.</string>
 </resources>

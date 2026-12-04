@@ -157,6 +157,7 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
     }
 
     private void updateLocalizedUi() {
+        Folder42Notifications.updateChannel(getParentActivity());
         if (folderDescription != null) {
             folderDescription.setText(LocaleController.getString("Folder42Description", R.string.Folder42Description));
         }

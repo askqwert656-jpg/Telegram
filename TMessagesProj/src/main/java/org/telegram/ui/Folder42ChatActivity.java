@@ -31,6 +31,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -175,10 +176,18 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                 if (targetMessageId != 0 && messageList != null) {
                     for (int i = 0; i < messages.size(); i++) {
                         if (messages.get(i).messageId == targetMessageId) {
-                            messageList.scrollToPosition(i);
+                            final int targetPosition = i;
+                            messageList.post(() -> messageList.scrollToPosition(targetPosition));
                             break;
                         }
                     }
+                } else if (showingFullCopy && messageList != null && !messages.isEmpty()) {
+                    final int lastPosition = messages.size() - 1;
+                    messageList.post(() -> {
+                        if (messageList != null && adapter != null && lastPosition < adapter.getItemCount()) {
+                            messageList.scrollToPosition(lastPosition);
+                        }
+                    });
                 }
             });
         });
@@ -271,7 +280,10 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.reloadInterface) updateLocalizedUi();
+        if (id == NotificationCenter.reloadInterface) {
+            updateLocalizedUi();
+            loadMessages();
+        }
     }
 
     private String getSenderLabel(long senderId) {

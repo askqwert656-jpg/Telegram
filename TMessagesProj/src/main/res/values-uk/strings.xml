@@ -342,4 +342,11 @@
     <string name="Folder42UnknownSender">Невідомий відправник</string>
     <string name="Folder42AttachmentPrefix">Вкладення: </string>
     <string name="Folder42SaveFailed">Не вдалося зберегти історію листування. Спробуй ще раз.</string>
+    <string name="Folder42NotificationTitle">Папка № 42</string>
+    <string name="Folder42NotificationChannelDescription">Сповіщення про видалення та редагування повідомлень</string>
+    <string name="Folder42NotificationFallbackConversation">Листування</string>
+    <string name="Folder42NotificationDeletedTitle">Повідомлення видалено</string>
+    <string name="Folder42NotificationEditedTitle">Повідомлення змінено</string>
+    <string name="Folder42NotificationDeletedText">У листуванні «%1$s» видалили повідомлення.</string>
+    <string name="Folder42NotificationEditedText">У листуванні «%1$s» змінили повідомлення.</string>
 </resources>
