@@ -4,6 +4,7 @@ import androidx.room.Dao;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
+import androidx.room.Transaction;
 import androidx.room.Upsert;
 
 import java.util.List;
@@ -52,8 +53,23 @@ public interface Folder42Dao {
     @Query("UPDATE folder42_messages SET text = :text, edited_at = :editedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int updateMessageText(String chatId, long messageId, String text, long editedAt);
 
-    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
-    int updateMessageMedia(String chatId, long messageId, String mediaMetadata);
+    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = :archiveType")
+    int updateMessageMedia(String chatId, long messageId, int archiveType, String mediaMetadata);
+
+    @Query("SELECT COUNT(*) FROM folder42_messages WHERE media_metadata = :mediaMetadata")
+    int countMessagesUsingMedia(String mediaMetadata);
+
+    @Query("SELECT media_metadata FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0 AND media_metadata IS NOT NULL")
+    List<String> getMediaMetadataFromSender(long senderId);
+
+    @Query("SELECT media_metadata FROM folder42_messages WHERE date < :cutoff AND media_metadata IS NOT NULL")
+    List<String> getMediaMetadataBefore(long cutoff);
+
+    @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE chat_id = :chatId)")
+    int removeEditsFromChat(String chatId);
+
+    @Query("DELETE FROM folder42_messages WHERE chat_id = :chatId")
+    int removeMessagesFromChat(String chatId);
 
     @Query("UPDATE folder42_messages SET deleted_at = :deletedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int markMessageDeleted(String chatId, long messageId, long deletedAt);
@@ -81,4 +97,11 @@ public interface Folder42Dao {
 
     @Query("DELETE FROM folder42_chats WHERE chat_id = :chatId")
     int removeChat(String chatId);
+
+    @Transaction
+    default void removeChatAndMessages(String chatId) {
+        removeEditsFromChat(chatId);
+        removeMessagesFromChat(chatId);
+        removeChat(chatId);
+    }
 }

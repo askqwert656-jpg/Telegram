@@ -254,6 +254,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                 db.folder42Dao().removeEdits(message.recordId);
                 db.folder42Dao().removeMessage(message.recordId);
             });
+            Folder42ArchiveManager.deleteArchivedMediaIfUnused(message.mediaMetadata);
             AndroidUtilities.runOnUIThread(this::loadMessages);
         });
     }

@@ -49,9 +49,11 @@ public final class Folder42ArchiveManager {
         executor.execute(() -> {
             try {
                 Folder42Database db = Folder42Database.getInstance(appContext);
-                db.runInTransaction(() -> db.folder42Dao().removeChat(chatId));
+                db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(chatId));
                 deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media/" + dialogId));
                 BackupAgent.requestBackup();
+                AndroidUtilities.runOnUIThread(() ->
+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
             } catch (Throwable error) {
                 FileLog.e(error);
             }
@@ -76,31 +78,38 @@ public final class Folder42ArchiveManager {
 
     public static void cleanupExpiredMessages(android.content.Context context) {
         if (context == null) return;
-        final int retentionDays = getRetentionDays(context);
-        final long cutoff = retentionDays > 0 ? System.currentTimeMillis() / 1000L - retentionDays * 86400L : 0;
         executor.execute(() -> {
-            Folder42Database db = Folder42Database.getInstance(context.getApplicationContext());
-            db.runInTransaction(() -> {
-                long ownUserId = UserConfig.getInstance(UserConfig.selectedAccount).clientUserId;
-                db.folder42Dao().removeEditsFromSender(ownUserId);
-                db.folder42Dao().removeMessagesFromSender(ownUserId);
-                if (retentionDays > 0) {
-                    db.folder42Dao().deleteEditsBefore(cutoff);
-                    db.folder42Dao().deleteMessagesBefore(cutoff);
-                }
-            });
+            try {
+                Folder42Database db = Folder42Database.getInstance(context.getApplicationContext());
+                cleanupExpiredMessagesNow(db);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
         });
     }
 
     private static void cleanupExpiredMessagesNow(Folder42Database db) {
         long ownUserId = UserConfig.getInstance(UserConfig.selectedAccount).clientUserId;
-        db.folder42Dao().removeEditsFromSender(ownUserId);
-        db.folder42Dao().removeMessagesFromSender(ownUserId);
+        ArrayList<String> staleMedia = new ArrayList<>();
+        List<String> ownMedia = db.folder42Dao().getMediaMetadataFromSender(ownUserId);
+        if (ownMedia != null) staleMedia.addAll(ownMedia);
         int days = ApplicationLoader.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getInt(KEY_RETENTION_DAYS, 0);
-        if (days <= 0) return;
-        long cutoff = System.currentTimeMillis() / 1000L - days * 86400L;
-        db.folder42Dao().deleteEditsBefore(cutoff);
-        db.folder42Dao().deleteMessagesBefore(cutoff);
+        long cutoff = days > 0 ? System.currentTimeMillis() / 1000L - days * 86400L : 0;
+        if (days > 0) {
+            List<String> expiredMedia = db.folder42Dao().getMediaMetadataBefore(cutoff);
+            if (expiredMedia != null) staleMedia.addAll(expiredMedia);
+        }
+        db.runInTransaction(() -> {
+            db.folder42Dao().removeEditsFromSender(ownUserId);
+            db.folder42Dao().removeMessagesFromSender(ownUserId);
+            if (days > 0) {
+                db.folder42Dao().deleteEditsBefore(cutoff);
+                db.folder42Dao().deleteMessagesBefore(cutoff);
+            }
+        });
+        for (String metadata : staleMedia) {
+            deleteMediaIfUnused(db, metadata);
+        }
     }
 
 
@@ -162,21 +171,27 @@ public final class Folder42ArchiveManager {
         });
     }
 
-    private static String mediaTaskKey(String chatId, long messageId) {
-        return chatId + ":" + messageId;
+    private static String mediaTaskKey(String chatId, long messageId, int archiveType) {
+        return chatId + ":" + messageId + ":" + archiveType;
     }
 
-    private static void scheduleAutomaticMediaArchive(int account, long dialogId, String chatId,
-                                                      long messageId, TLRPC.Message message) {
-        String key = mediaTaskKey(chatId, messageId);
-        java.util.concurrent.CompletableFuture<String> future = new java.util.concurrent.CompletableFuture<>();
-        if (pendingMedia.putIfAbsent(key, future) != null) return;
+    private static CompletableFuture<String> scheduleAutomaticMediaArchive(int account, long dialogId, String chatId,
+                                                                            long messageId, TLRPC.Message message) {
+        return scheduleMediaArchive(account, dialogId, chatId, messageId, message, 0);
+    }
+
+    private static CompletableFuture<String> scheduleMediaArchive(int account, long dialogId, String chatId,
+                                                                   long messageId, TLRPC.Message message, int archiveType) {
+        String key = mediaTaskKey(chatId, messageId, archiveType);
+        CompletableFuture<String> created = new CompletableFuture<>();
+        CompletableFuture<String> pending = pendingMedia.putIfAbsent(key, created);
+        if (pending != null) return pending;
         mediaExecutor.execute(() -> {
             String metadata = null;
             try {
-                metadata = archiveMessageMedia(account, dialogId, message);
+                metadata = archiveMessageMedia(account, dialogId, message, archiveType);
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-                int updated = db.folder42Dao().updateMessageMedia(chatId, messageId, metadata);
+                int updated = db.folder42Dao().updateMessageMedia(chatId, messageId, archiveType, metadata);
                 if (updated > 0) {
                     BackupAgent.requestBackup();
                     AndroidUtilities.runOnUIThread(() ->
@@ -187,25 +202,48 @@ public final class Folder42ArchiveManager {
             } catch (Throwable error) {
                 FileLog.e(error);
             } finally {
-                future.complete(metadata);
-                pendingMedia.remove(key, future);
+                created.complete(metadata);
+                pendingMedia.remove(key, created);
             }
         });
+        return created;
     }
 
     private static void deleteArchivedMediaFile(String metadata) {
         if (metadata == null) return;
         int separator = metadata.indexOf('|');
         if (separator < 0 || separator == metadata.length() - 1) return;
-        File file = new File(metadata.substring(separator + 1));
-        if (file.isFile()) file.delete();
+        String path = metadata.substring(separator + 1);
+        if (path.startsWith("/") || path.contains(File.separator)) {
+            File file = new File(path);
+            if (file.isFile()) file.delete();
+        }
+    }
+
+    private static void deleteMediaIfUnused(Folder42Database db, String metadata) {
+        if (metadata == null || !metadata.contains("|")) return;
+        if (db.folder42Dao().countMessagesUsingMedia(metadata) == 0) {
+            deleteArchivedMediaFile(metadata);
+        }
+    }
+
+    public static void deleteArchivedMediaIfUnused(String metadata) {
+        if (metadata == null || ApplicationLoader.applicationContext == null) return;
+        executor.execute(() -> {
+            try {
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                deleteMediaIfUnused(db, metadata);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
     }
 
     private static void awaitPendingMedia(String chatId, long messageId) {
-        java.util.concurrent.CompletableFuture<String> future = pendingMedia.get(mediaTaskKey(chatId, messageId));
+        CompletableFuture<String> future = pendingMedia.get(mediaTaskKey(chatId, messageId, 0));
         if (future == null) return;
         try {
-            // Media work runs on its own pool, so waiting here never blocks the UI or the media worker.
+            // Media work runs on its own pool, so waiting here never blocks the UI or media worker.
             future.get(55, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -214,46 +252,59 @@ public final class Folder42ArchiveManager {
         }
     }
 
-    private static String archiveMessageMedia(int account, long dialogId, TLRPC.Message message) {
+    private static String archiveMessageMedia(int account, long dialogId, TLRPC.Message message, int archiveType) {
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null) return null;
         String mediaType = media.getClass().getSimpleName();
         File source = FileLoader.getInstance(account).getPathToMessage(message, false);
-        boolean canDownload = media instanceof TLRPC.TL_messageMediaDocument
-                || media instanceof TLRPC.TL_messageMediaPhoto
-                || media instanceof TLRPC.TL_messageMediaWebPage
-                && (((TLRPC.TL_messageMediaWebPage) media).webpage.document != null
-                || ((TLRPC.TL_messageMediaWebPage) media).webpage.photo != null);
+        if (source == null) return mediaType + "|not_downloaded";
+
+        boolean canDownload = false;
+        TLRPC.Document document = null;
+        TLRPC.Photo photo = null;
+        if (media instanceof TLRPC.TL_messageMediaDocument) {
+            document = ((TLRPC.TL_messageMediaDocument) media).document;
+            canDownload = document != null;
+        } else if (media instanceof TLRPC.TL_messageMediaPhoto) {
+            photo = ((TLRPC.TL_messageMediaPhoto) media).photo;
+            canDownload = photo != null && photo.sizes != null && !photo.sizes.isEmpty();
+        } else if (media instanceof TLRPC.TL_messageMediaWebPage) {
+            TLRPC.WebPage page = ((TLRPC.TL_messageMediaWebPage) media).webpage;
+            if (page != null) {
+                if (page.document != null) {
+                    document = page.document;
+                    canDownload = true;
+                } else if (page.photo != null && page.photo.sizes != null && !page.photo.sizes.isEmpty()) {
+                    photo = page.photo;
+                    canDownload = true;
+                }
+            }
+        }
+
         if (!source.isFile() && !canDownload) {
             return mediaType + "|not_supported";
         }
         if (!source.isFile()) {
             try {
-                if (media instanceof TLRPC.TL_messageMediaDocument) {
-                    FileLoader.getInstance(account).loadFile(((TLRPC.TL_messageMediaDocument) media).document, message, 1, 0);
-                } else if (media instanceof TLRPC.TL_messageMediaPhoto) {
-                    TLRPC.Photo photo = ((TLRPC.TL_messageMediaPhoto) media).photo;
+                if (document != null) {
+                    FileLoader.getInstance(account).loadFile(document, message, 1, 0);
+                } else if (photo != null) {
                     TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(
                             photo.sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
                     if (size != null) {
                         FileLoader.getInstance(account).loadFile(ImageLocation.getForObject(size, photo), message, null, 1, 0);
                     }
-                } else if (media instanceof TLRPC.TL_messageMediaWebPage) {
-                    TLRPC.WebPage page = ((TLRPC.TL_messageMediaWebPage) media).webpage;
-                    if (page.document != null) {
-                        FileLoader.getInstance(account).loadFile(page.document, message, 1, 0);
-                    } else if (page.photo != null) {
-                        TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(
-                                page.photo.sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
-                        if (size != null) {
-                            FileLoader.getInstance(account).loadFile(ImageLocation.getForObject(size, page.photo), message, null, 1, 0);
-                        }
-                    }
                 }
                 long deadline = System.currentTimeMillis() + 45000;
                 while (!source.isFile() && System.currentTimeMillis() < deadline) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        return mediaType + "|not_downloaded";
+                    }
                     Thread.sleep(250);
                 }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return mediaType + "|not_downloaded";
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -261,15 +312,18 @@ public final class Folder42ArchiveManager {
         if (!source.isFile() || source.length() <= 0) {
             return mediaType + "|not_downloaded";
         }
+        File temp = null;
         try {
             File root = new File(ApplicationLoader.applicationContext.getFilesDir(), "folder42_media/" + dialogId);
             if (!root.exists() && !root.mkdirs()) {
                 return mediaType + "|not_saved";
             }
-            File destination = new File(root, message.id + "_" + source.getName());
+            String scope = archiveType == 1 ? "full_" : "event_";
+            File destination = new File(root, message.id + "_" + scope + source.getName());
             if (!destination.isFile() || destination.length() != source.length()) {
+                temp = new File(root, destination.getName() + ".tmp");
                 try (FileInputStream input = new FileInputStream(source);
-                     FileOutputStream output = new FileOutputStream(destination)) {
+                     FileOutputStream output = new FileOutputStream(temp)) {
                     byte[] buffer = new byte[64 * 1024];
                     int read;
                     while ((read = input.read(buffer)) != -1) {
@@ -277,10 +331,19 @@ public final class Folder42ArchiveManager {
                     }
                     output.getFD().sync();
                 }
+                if (destination.exists() && !destination.delete()) {
+                    temp.delete();
+                    return mediaType + "|not_saved";
+                }
+                if (!temp.renameTo(destination)) {
+                    temp.delete();
+                    return mediaType + "|not_saved";
+                }
             }
             return mediaType + "|" + destination.getAbsolutePath();
         } catch (Exception e) {
             FileLog.e(e);
+            if (temp != null && temp.exists()) temp.delete();
             return mediaType + "|not_saved";
         }
     }
@@ -295,44 +358,22 @@ public final class Folder42ArchiveManager {
         final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         final long ownUserId = UserConfig.getInstance(account).clientUserId;
         executor.execute(() -> {
-            ExecutorService mediaExecutor = Executors.newFixedThreadPool(4);
             boolean saved = false;
+            ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
             try {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-                Map<Integer, Future<String>> mediaTasks = new HashMap<>();
+                List<ArchivedMessageEntity> previousFull = completeHistory
+                        ? db.folder42Dao().getFullMessages(chatId) : java.util.Collections.emptyList();
                 cleanupExpiredMessagesNow(db);
-                for (TLRPC.Message message : messages) {
-                    if (message == null || message.id == 0 || MessageObject.getMedia(message) == null) continue;
-                    mediaTasks.put(message.id, mediaExecutor.submit(() -> archiveMessageMedia(account, dialogId, message)));
-                }
-
-                long mediaWaitMs = Math.min(TimeUnit.MINUTES.toMillis(5),
-                        Math.max(TimeUnit.SECONDS.toMillis(60), mediaTasks.size() * TimeUnit.SECONDS.toMillis(8)));
-                long mediaDeadline = System.currentTimeMillis() + mediaWaitMs;
-                Map<Integer, String> mediaFiles = new HashMap<>();
-                for (Map.Entry<Integer, Future<String>> entry : mediaTasks.entrySet()) {
-                    long remaining = mediaDeadline - System.currentTimeMillis();
-                    if (remaining <= 0) break;
-                    try {
-                        mediaFiles.put(entry.getKey(), entry.getValue().get(remaining, TimeUnit.MILLISECONDS));
-                    } catch (Exception e) {
-                        entry.getValue().cancel(true);
-                        FileLog.e(e);
-                    }
-                }
-
                 db.runInTransaction(() -> {
                     long now = System.currentTimeMillis();
                     db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
                             chatId, safeTitle, chatType, now, now, true));
-                    // Never erase an earlier complete copy unless this fetch was complete.
                     if (completeHistory) {
                         db.folder42Dao().clearFullMessages(chatId);
                     }
                     for (TLRPC.Message message : messages) {
                         if (message == null || message.id == 0) continue;
-                        // A manual full-history copy deliberately includes both sides of the conversation.
-                        // Keep the current account ID for outgoing messages so they render on the right.
                         long senderId = 0;
                         if (message.out || (message.from_id != null && message.from_id.user_id == ownUserId)) {
                             senderId = ownUserId;
@@ -344,10 +385,8 @@ public final class Folder42ArchiveManager {
                             senderId = dialogId;
                         }
                         String body = message.message == null ? "" : message.message;
-                        String media = mediaFiles.get(message.id);
-                        if (media == null && MessageObject.getMedia(message) != null) {
-                            media = MessageObject.getMedia(message).getClass().getSimpleName() + "|not_downloaded";
-                        }
+                        TLRPC.MessageMedia sourceMedia = MessageObject.getMedia(message);
+                        String media = sourceMedia == null ? null : sourceMedia.getClass().getSimpleName() + "|not_downloaded";
                         if (TextUtils.isEmpty(body) && media != null) {
                             int separator = media.indexOf('|');
                             body = LocaleController.getString("Folder42AttachmentPrefix", R.string.Folder42AttachmentPrefix) + (separator >= 0 ? media.substring(0, separator) : media);
@@ -358,6 +397,16 @@ public final class Folder42ArchiveManager {
                                 body, message.date, 0, null, media, 1));
                     }
                 });
+                if (previousFull != null) {
+                    for (ArchivedMessageEntity oldMessage : previousFull) {
+                        deleteMediaIfUnused(db, oldMessage.mediaMetadata);
+                    }
+                }
+                for (TLRPC.Message message : messages) {
+                    if (message != null && message.id != 0 && MessageObject.getMedia(message) != null) {
+                        mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, message.id, message, 1));
+                    }
+                }
                 BackupAgent.requestBackup();
                 saved = true;
             } catch (Throwable error) {
@@ -370,10 +419,14 @@ public final class Folder42ArchiveManager {
                                 android.widget.Toast.LENGTH_LONG).show();
                     }
                 });
-            } finally {
-                mediaExecutor.shutdownNow();
-                if (saved && completion != null) {
+            }
+            if (saved && completion != null) {
+                if (mediaTasks.isEmpty()) {
                     AndroidUtilities.runOnUIThread(completion);
+                } else {
+                    CompletableFuture<?>[] pending = mediaTasks.toArray(new CompletableFuture<?>[0]);
+                    CompletableFuture.allOf(pending).whenComplete((ignored, error) ->
+                            AndroidUtilities.runOnUIThread(completion));
                 }
             }
         });

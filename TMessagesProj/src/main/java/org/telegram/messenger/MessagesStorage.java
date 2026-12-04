@@ -12086,7 +12086,7 @@ public class MessagesStorage extends BaseController {
 
     }
 
-    private boolean isFolder42ArchivedChannel(long dialogId) {
+    public boolean isFolder42ArchivedChannel(long dialogId) {
         if (dialogId >= 0 || database == null) return false;
         TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
         if (chat == null || !chat.broadcast) return false;
@@ -14890,10 +14890,9 @@ public class MessagesStorage extends BaseController {
                     while (cursor.next()) {
                         long did = cursor.longValue(0);
                         int mid = cursor.intValue(5);
-                        if (isFolder42ArchivedChannel(did)) {
+                        boolean archivedFolder42Channel = isFolder42ArchivedChannel(did);
+                        if (archivedFolder42Channel) {
                             Folder42ArchiveManager.removeChatFromArchive(did);
-                        } else {
-                            Folder42ArchiveManager.recordDelete(did, null, did < 0 ? 1 : 0, mid, System.currentTimeMillis());
                         }
                         unknownMessages.remove((Integer) mid);
                         ArrayList<Integer> mids = messagesByDialogs.get(did);
@@ -14918,21 +14917,48 @@ public class MessagesStorage extends BaseController {
                                 }
                             }
                         }
-                        if (!DialogObject.isEncryptedDialog(did) && !deleteFiles && did != currentUser) {
+                        NativeByteBuffer data = cursor.byteBufferValue(1);
+                        TLRPC.Message message = null;
+                        if (data != null) {
+                            message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                            if (message != null) {
+                                message.readAttachPath(data, currentUser);
+                            }
+                            data.reuse();
+                        }
+                        boolean encryptedDialog = DialogObject.isEncryptedDialog(did);
+                        if (!encryptedDialog && !deleteFiles && did != currentUser) {
+                            if (!archivedFolder42Channel && did != currentUser) {
+                                String archiveTitle = "";
+                                int archiveChatType = 0;
+                                long senderId = 0;
+                                if (did > 0) {
+                                    TLRPC.User user = getMessagesController().getUser(did);
+                                    if (user != null) archiveTitle = UserObject.getUserName(user);
+                                } else {
+                                    TLRPC.Chat chat = getMessagesController().getChat(-did);
+                                    if (chat != null) {
+                                        archiveTitle = chat.title;
+                                        archiveChatType = chat.broadcast ? 2 : 1;
+                                    }
+                                }
+                                if (message != null) {
+                                    senderId = message.out ? getUserConfig().clientUserId
+                                            : (message.from_id == null ? 0 : DialogObject.getPeerDialogId(message.from_id));
+                                    Folder42ArchiveManager.saveMessage(currentAccount, did, archiveTitle, archiveChatType,
+                                            message.id, senderId, message.message, message.date, message);
+                                }
+                                Folder42ArchiveManager.recordDelete(did, archiveTitle, archiveChatType, mid, System.currentTimeMillis());
+                            }
                             continue;
                         }
-                        NativeByteBuffer data = cursor.byteBufferValue(1);
-                        if (data != null) {
-                            TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-                            message.readAttachPath(data, currentUser);
+                        if (message != null) {
                             if (deletedMessages != null) {
                                 deletedMessages.add(message);
                             }
-                            data.reuse();
-                            if (DialogObject.isEncryptedDialog(did) || deleteFiles) {
+                            if (encryptedDialog || deleteFiles) {
                                 addFilesToDelete(message, filesToDelete, idsToDelete, namesToDelete, false);
                             }
-
                             if (did == currentUser) {
                                 long savedDialogId = MessageObject.getSavedDialogId(currentUser, message);
                                 if (savedDialogId != 0) {

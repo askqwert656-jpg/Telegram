@@ -18694,8 +18694,12 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     long archiveSenderId = message.from_id == null ? 0 : DialogObject.getPeerDialogId(message.from_id);
                     String archiveMedia = message.media == null ? null : message.media.getClass().getSimpleName();
-                    Folder42ArchiveManager.saveMessage(message.dialog_id, archiveTitle, archiveChatType,
-                            message.id, archiveSenderId, message.message, message.date * 1000L, archiveMedia);
+                    if (archiveChatType == 2 && getMessagesStorage().isFolder42ArchivedChannel(message.dialog_id)) {
+                        Folder42ArchiveManager.removeChatFromArchive(message.dialog_id);
+                    } else {
+                        Folder42ArchiveManager.saveMessage(currentAccount, message.dialog_id, archiveTitle, archiveChatType,
+                                message.id, archiveSenderId, message.message, message.date, message);
+                    }
                 }
                 if (baseUpdate instanceof TL_update.TL_updateNewChannelMessage && message.reply_to != null && !(message.action instanceof TLRPC.TL_messageActionPinMessage)) {
                     if (channelReplies == null) {
@@ -19463,9 +19467,15 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 String archiveTitle = archiveChat == null ? "" : archiveChat.title;
                 int archiveChatType = archiveChat == null ? 1 : (archiveChat.broadcast ? 2 : 1);
-                for (Integer deletedMessageId : update.messages) {
-                    if (deletedMessageId != null) {
-                        Folder42ArchiveManager.recordDeleteByMessageId(deletedMessageId, update.channel_id, archiveTitle, archiveChatType);
+                boolean archivedFolder42Channel = archiveChatType == 2
+                        && getMessagesStorage().isFolder42ArchivedChannel(-((long) update.channel_id));
+                if (archivedFolder42Channel) {
+                    Folder42ArchiveManager.removeChatFromArchive(-((long) update.channel_id));
+                } else {
+                    for (Integer deletedMessageId : update.messages) {
+                        if (deletedMessageId != null) {
+                            Folder42ArchiveManager.recordDeleteByMessageId(deletedMessageId, update.channel_id, archiveTitle, archiveChatType);
+                        }
                     }
                 }
                 if (BuildVars.LOGS_ENABLED) {
@@ -19625,8 +19635,12 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     archiveTitle = archivePeer == null ? "" : UserObject.getUserName(archivePeer);
                 }
-                Folder42ArchiveManager.recordEdit(message.dialog_id, archiveTitle, archiveChatType,
-                        message.id, message.message, message.date * 1000L, System.currentTimeMillis());
+                if (archiveChatType == 2 && getMessagesStorage().isFolder42ArchivedChannel(message.dialog_id)) {
+                    Folder42ArchiveManager.removeChatFromArchive(message.dialog_id);
+                } else {
+                    Folder42ArchiveManager.recordEdit(message.dialog_id, archiveTitle, archiveChatType,
+                            message.id, message.message, message.date * 1000L, System.currentTimeMillis());
+                }
 
                 ConcurrentHashMap<Long, Integer> read_max = message.out ? dialogs_read_outbox_max : dialogs_read_inbox_max;
                 Integer value = read_max.get(message.dialog_id);

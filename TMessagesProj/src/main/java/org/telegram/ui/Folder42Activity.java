@@ -178,7 +178,10 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.reloadInterface) updateLocalizedUi();
+        if (id == NotificationCenter.reloadInterface) {
+            updateLocalizedUi();
+            loadChats();
+        }
     }
 
     private void showRetentionDialog(Context context) {
@@ -323,6 +326,14 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
 
     private void finishFullConversationSave(long dialogId, String chatTitle, int chatType,
                                            ArrayList<TLRPC.Message> messages, boolean incomplete) {
+        if (chatType == 2 && isInStandardArchive(dialogId)) {
+            Folder42ArchiveManager.removeChatFromArchive(dialogId);
+            Context parent = getParentActivity();
+            if (parent != null) {
+                Toast.makeText(parent, LocaleController.getString("Folder42ArchivedChannelExcluded", R.string.Folder42ArchivedChannelExcluded), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         java.util.Collections.reverse(messages);
         Folder42ArchiveManager.saveFullConversation(currentAccount, dialogId, chatTitle, chatType, messages, !incomplete, () -> {
             loadChats();
@@ -354,7 +365,7 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
             Folder42Database db = Folder42Database.getInstance(appContext);
             for (String channelId : db.folder42Dao().getChannelChatIds()) {
                 if (archivedChannelIds.contains(channelId)) {
-                    db.folder42Dao().removeChat(channelId);
+                    db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(channelId));
                     deleteFolder42MediaDirectory(new java.io.File(appContext.getFilesDir(), "folder42_media/" + channelId));
                 }
             }

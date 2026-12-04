@@ -7486,6 +7486,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return "Переписка " + dialogId;
     }
 
+    private void saveFolder42Message(int account, long dialogId, TLRPC.Message message) {
+        if (dialogId == 0 || message == null || message.id == 0) return;
+        MessagesController controller = MessagesController.getInstance(account);
+        int chatType = getFolder42DialogType(dialogId, account);
+        if (chatType == 2 && controller.getMessagesStorage().isFolder42ArchivedChannel(dialogId)) {
+            Folder42ArchiveManager.removeChatFromArchive(dialogId);
+            return;
+        }
+        long senderId = message.from_id == null ? 0 : DialogObject.getPeerDialogId(message.from_id);
+        Folder42ArchiveManager.saveMessage(account, dialogId, getFolder42DialogTitle(dialogId, account),
+                chatType, message.id, senderId, message.message, message.date, message);
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public void didReceivedNotification(int id, final int account, Object... args) {
@@ -7496,19 +7509,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     MessageObject message = (MessageObject) args[2];
                     if (message.messageOwner != null) {
                         long dialogId = message.getDialogId();
-                        Folder42ArchiveManager.saveMessage(dialogId,
-                                getFolder42DialogTitle(dialogId, account), getFolder42DialogType(dialogId, account),
-                                messageId, 0, message.messageOwner.message, message.messageOwner.date,
-                                message.messageOwner.media == null ? null : message.messageOwner.media.getClass().getSimpleName());
+                        saveFolder42Message(account, dialogId, message.messageOwner);
                     }
                 } else if (args[2] instanceof TLRPC.Message) {
                     TLRPC.Message message = (TLRPC.Message) args[2];
                     if (message.peer_id != null) {
-                        long dialogId = MessageObject.getPeerId(message.peer_id);
-                        Folder42ArchiveManager.saveMessage(dialogId,
-                                getFolder42DialogTitle(dialogId, account), getFolder42DialogType(dialogId, account),
-                                messageId, 0, message.message, message.date,
-                                message.media == null ? null : message.media.getClass().getSimpleName());
+                        long dialogId = MessageObject.getDialogId(message);
+                        saveFolder42Message(account, dialogId, message);
                     }
                 }
             }
@@ -7523,9 +7530,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (messages != null) {
                     for (MessageObject message : messages) {
                         if (message != null && message.messageOwner != null) {
-                            Folder42ArchiveManager.saveMessage(dialogId, title, chatType,
-                                    message.getId(), 0, message.messageOwner.message, message.messageOwner.date,
-                                    message.messageOwner.media == null ? null : message.messageOwner.media.getClass().getSimpleName());
+                            saveFolder42Message(account, dialogId, message.messageOwner);
                         }
                     }
                 }
@@ -7540,9 +7545,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (messages != null) {
                     for (MessageObject message : messages) {
                         if (message != null && message.messageOwner != null && message.getId() > 0) {
-                            Folder42ArchiveManager.recordEdit(dialogId, title, chatType,
-                                    message.getId(), message.messageOwner.message,
-                                    message.messageOwner.date, message.messageOwner.edit_date * 1000L);
+                            if (chatType == 2 && MessagesController.getInstance(account).getMessagesStorage().isFolder42ArchivedChannel(dialogId)) {
+                                Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                            } else {
+                                Folder42ArchiveManager.recordEdit(dialogId, title, chatType,
+                                        message.getId(), message.messageOwner.message,
+                                        message.messageOwner.date, message.messageOwner.edit_date * 1000L);
+                            }
                         }
                     }
                 }
@@ -7560,8 +7569,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             if (dialogId != 0) {
                                 String title = getFolder42DialogTitle(dialogId, account);
                                 int chatType = getFolder42DialogType(dialogId, account);
-                                Folder42ArchiveManager.recordDelete(dialogId, title, chatType,
-                                        messageId, System.currentTimeMillis());
+                                if (chatType == 2 && MessagesController.getInstance(account).getMessagesStorage().isFolder42ArchivedChannel(dialogId)) {
+                                    Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                                } else {
+                                    Folder42ArchiveManager.recordDelete(dialogId, title, chatType,
+                                            messageId, System.currentTimeMillis());
+                                }
+                            } else if (channelId != 0 && MessagesController.getInstance(account).getMessagesStorage().isFolder42ArchivedChannel(-channelId)) {
+                                Folder42ArchiveManager.removeChatFromArchive(-channelId);
                             } else {
                                 Folder42ArchiveManager.recordDeleteByMessageId(messageId, channelId, "", 0);
                             }
