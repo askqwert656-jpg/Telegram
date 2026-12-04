@@ -7490,7 +7490,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (dialogId == 0 || message == null || message.id == 0) return;
         MessagesController controller = MessagesController.getInstance(account);
         int chatType = getFolder42DialogType(dialogId, account);
-        if (chatType == 2 && controller.getMessagesStorage().isFolder42ArchivedChannel(dialogId)) {
+        if (chatType == 2 && controllerMessagesStorage.getInstance(account).isFolder42ArchivedChannel(dialogId)) {
             Folder42ArchiveManager.removeChatFromArchive(dialogId);
             return;
         }
@@ -7545,7 +7545,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (messages != null) {
                     for (MessageObject message : messages) {
                         if (message != null && message.messageOwner != null && message.getId() > 0) {
-                            if (chatType == 2 && MessagesController.getInstance(account).getMessagesStorage().isFolder42ArchivedChannel(dialogId)) {
+                            if (chatType == 2 && MessagesController.getInstance(account)MessagesStorage.getInstance(account).isFolder42ArchivedChannel(dialogId)) {
                                 Folder42ArchiveManager.removeChatFromArchive(dialogId);
                             } else {
                                 Folder42ArchiveManager.recordEdit(dialogId, title, chatType,
@@ -7569,13 +7569,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             if (dialogId != 0) {
                                 String title = getFolder42DialogTitle(dialogId, account);
                                 int chatType = getFolder42DialogType(dialogId, account);
-                                if (chatType == 2 && MessagesController.getInstance(account).getMessagesStorage().isFolder42ArchivedChannel(dialogId)) {
+                                if (chatType == 2 && MessagesController.getInstance(account)MessagesStorage.getInstance(account).isFolder42ArchivedChannel(dialogId)) {
                                     Folder42ArchiveManager.removeChatFromArchive(dialogId);
                                 } else {
                                     Folder42ArchiveManager.recordDelete(dialogId, title, chatType,
                                             messageId, System.currentTimeMillis());
                                 }
-                            } else if (channelId != 0 && MessagesController.getInstance(account).getMessagesStorage().isFolder42ArchivedChannel(-channelId)) {
+                            } else if (channelId != 0 && MessagesController.getInstance(account)MessagesStorage.getInstance(account).isFolder42ArchivedChannel(-channelId)) {
                                 Folder42ArchiveManager.removeChatFromArchive(-channelId);
                             } else {
                                 Folder42ArchiveManager.recordDeleteByMessageId(messageId, channelId, "", 0);
