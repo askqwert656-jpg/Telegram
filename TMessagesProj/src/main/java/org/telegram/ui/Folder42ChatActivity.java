@@ -27,6 +27,7 @@ import com.example.tgarchive.database.Folder42Dao;
 import com.example.tgarchive.database.MessageEditEntity;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Folder42ArchiveManager;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
