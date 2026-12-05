@@ -744,6 +744,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean searchFiltersWasShowed;
     private float progressToActionMode;
     private ValueAnimator actionBarColorAnimator;
+    private int potuzhnoHeaderDrawableResource;
 
     //
     private float storiesYOffset;
@@ -5261,6 +5262,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             actionBar.getTitlesContainer().setTranslationX(dp(4));
             ThemeBind.actionBarTitleColor(actionBar, Theme.key_telegram_color_dialogsLogo, getResourceProvider());
         }
+        updatePotuzhnoGramActionBarColors();
 
         if (folderId != 0 || communityId != 0) {
             viewPages[0].listView.setGlowColor(getThemedColor(Theme.key_windowBackgroundWhite));
@@ -13987,21 +13989,34 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (actionBar == null || initialDialogsType != DIALOGS_TYPE_DEFAULT || onlySelect || folderId != 0 || communityId != 0) {
             return;
         }
-        actionBar.setBackgroundColor(getThemedColor(Theme.key_actionBarDefault));
-        actionBar.setTitleColor(getThemedColor(Theme.key_actionBarDefaultTitle));
-        actionBar.setItemsColor(getThemedColor(Theme.key_actionBarDefaultIcon), false);
-        actionBar.setSearchTextColor(getThemedColor(Theme.key_actionBarDefaultSearch), false);
-        actionBar.setSearchTextColor(getThemedColor(Theme.key_actionBarDefaultSearchPlaceholder), true);
+
+        final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
+        final int headerColor = darkTheme ? Color.rgb(13, 6, 20) : Color.rgb(237, 231, 248);
+        final int primaryColor = darkTheme ? Color.rgb(250, 241, 255) : Color.rgb(35, 22, 51);
+        final int secondaryColor = darkTheme ? Color.rgb(225, 207, 241) : Color.rgb(99, 78, 125);
+        final int headerDrawableId = darkTheme ? R.drawable.potuzhnogram_header_dark : R.drawable.potuzhnogram_header_light;
+
+        // Keep Telegram's native ActionBar dimensions and controls; only replace its surface artwork.
+        actionBar.setBackgroundColor(headerColor);
+        if (potuzhnoHeaderDrawableResource != headerDrawableId || actionBar.getBackground() == null) {
+            Drawable headerDrawable = actionBar.getResources().getDrawable(headerDrawableId).mutate();
+            actionBar.setBackground(headerDrawable);
+            potuzhnoHeaderDrawableResource = headerDrawableId;
+        }
+        actionBar.setTitleColor(primaryColor);
+        actionBar.setItemsColor(primaryColor, false);
+        actionBar.setSearchTextColor(primaryColor, false);
+        actionBar.setSearchTextColor(secondaryColor, true);
     }
 
     @Override
     public void onThemeColorsChanged() {
         try {
             super.onThemeColorsChanged();
-            updatePotuzhnoGramActionBarColors();
             actionBarDefaultPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
             cellDelegateThemeColors();
             updateExtraThemeColors();
+            updatePotuzhnoGramActionBarColors();
         } catch (Exception e) {
             FileLog.e(e);
         }
