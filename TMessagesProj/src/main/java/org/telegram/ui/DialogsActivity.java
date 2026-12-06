@@ -744,7 +744,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean searchFiltersWasShowed;
     private float progressToActionMode;
     private ValueAnimator actionBarColorAnimator;
-    private int potuzhnoHeaderDrawableResource;
 
     //
     private float storiesYOffset;
@@ -5339,7 +5338,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             FilesMigrationService.checkBottomSheet(this);
         }
-        actionBar.setDrawBlurBackground(contentView);
+        // The main PotuzhnoGram chat list uses its own day/night header artwork.
+        // The generic blur layer clears the ActionBar background and covers this artwork.
+        if (initialDialogsType != DIALOGS_TYPE_DEFAULT || onlySelect || folderId != 0 || communityId != 0) {
+            actionBar.setDrawBlurBackground(contentView);
+        } else {
+            updatePotuzhnoGramActionBarColors();
+        }
 
         rightSlidingDialogContainer = new RightSlidingDialogContainer(context) {
 
@@ -13997,12 +14002,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final int headerDrawableId = darkTheme ? R.drawable.potuzhnogram_header_dark : R.drawable.potuzhnogram_header_light;
 
         // Keep Telegram's native ActionBar dimensions and controls; only replace its surface artwork.
+        // Always re-apply the themed artwork because Telegram may reset the ActionBar background
+        // while rebinding theme colors or creating its blur layer.
         actionBar.setBackgroundColor(headerColor);
-        if (potuzhnoHeaderDrawableResource != headerDrawableId || actionBar.getBackground() == null) {
-            Drawable headerDrawable = actionBar.getResources().getDrawable(headerDrawableId).mutate();
-            actionBar.setBackground(headerDrawable);
-            potuzhnoHeaderDrawableResource = headerDrawableId;
-        }
+        Drawable headerDrawable = actionBar.getResources().getDrawable(headerDrawableId).mutate();
+        actionBar.setBackground(headerDrawable);
         actionBar.setTitleColor(primaryColor);
         actionBar.setItemsColor(primaryColor, false);
         actionBar.setSearchTextColor(primaryColor, false);
