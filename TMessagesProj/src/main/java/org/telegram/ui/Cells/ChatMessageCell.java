@@ -11193,7 +11193,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 hasFreeTrial ||
                 showTrialTeaser
             ) && (
-                currentMessageObject.isVoice() && useSeekBarWaveform ||
+                currentMessageObject.isVoice() ||
                 currentMessageObject.isRoundVideo()
             ) && currentMessageObject.messageOwner != null && !(MessageObject.getMedia(currentMessageObject.messageOwner) instanceof TLRPC.TL_messageMediaWebPage) &&
             (currentMessageObject.messageOwner.media == null || currentMessageObject.messageOwner.media.ttl_seconds == 0)

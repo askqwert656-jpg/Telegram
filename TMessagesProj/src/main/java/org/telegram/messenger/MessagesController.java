@@ -1753,7 +1753,11 @@ public class MessagesController extends BaseController implements NotificationCe
         giveawayGiftsPurchaseAvailable = mainPreferences.getBoolean("giveawayGiftsPurchaseAvailable", false);
         peerColors = PeerColors.fromString(PeerColors.TYPE_NAME, mainPreferences.getString("peerColors", ""));
         profilePeerColors = PeerColors.fromString(PeerColors.TYPE_PROFILE, mainPreferences.getString("profilePeerColors", ""));
-        transcribeAudioTrialWeeklyNumber = mainPreferences.getInt("transcribeAudioTrialWeeklyNumber", BuildVars.DEBUG_PRIVATE_VERSION ? 2 : 0);
+        int savedTranscribeAudioTrialWeeklyNumber = mainPreferences.getInt("transcribeAudioTrialWeeklyNumber", 2);
+        if (!mainPreferences.getBoolean("transcribeAudioTrialWeeklyNumberConfigured", false) && savedTranscribeAudioTrialWeeklyNumber <= 0) {
+            savedTranscribeAudioTrialWeeklyNumber = 2;
+        }
+        transcribeAudioTrialWeeklyNumber = savedTranscribeAudioTrialWeeklyNumber;
         transcribeAudioTrialCurrentNumber = mainPreferences.getInt("transcribeAudioTrialCurrentNumber", transcribeAudioTrialWeeklyNumber);
         transcribeAudioTrialDurationMax = mainPreferences.getInt("transcribeAudioTrialDurationMax", 300);
         transcribeAudioTrialCooldownUntil = mainPreferences.getInt("transcribeAudioTrialCooldownUntil", 0);
@@ -2636,8 +2640,9 @@ public class MessagesController extends BaseController implements NotificationCe
         boolean keelAliveChanged = false;
         resetAppConfig();
         TLRPC.TL_jsonObject liteAppOptions = null;
-        int transcribeAudioTrialWeeklyNumber = 0;
-        int transcribeAudioTrialCooldownUntil = 0;
+        int transcribeAudioTrialWeeklyNumber = this.transcribeAudioTrialWeeklyNumber;
+        int transcribeAudioTrialCooldownUntil = this.transcribeAudioTrialCooldownUntil;
+        boolean transcribeAudioTrialWeeklyNumberReceived = false;
         boolean downloadImprovementKillswitch = false;
 
         changed = config.apply(editor, object);
@@ -4117,6 +4122,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (value.value instanceof TLRPC.TL_jsonNumber) {
                         TLRPC.TL_jsonNumber num = (TLRPC.TL_jsonNumber) value.value;
                         transcribeAudioTrialWeeklyNumber = (int) num.value;
+                        transcribeAudioTrialWeeklyNumberReceived = true;
                     }
                     break;
                 }
@@ -4980,6 +4986,10 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
 
+        if (transcribeAudioTrialWeeklyNumberReceived) {
+            editor.putBoolean("transcribeAudioTrialWeeklyNumberConfigured", true);
+            changed = true;
+        }
         if (transcribeAudioTrialWeeklyNumber != this.transcribeAudioTrialWeeklyNumber) {
             this.transcribeAudioTrialWeeklyNumber = transcribeAudioTrialWeeklyNumber;
             editor.putInt("transcribeAudioTrialWeeklyNumber", transcribeAudioTrialWeeklyNumber);

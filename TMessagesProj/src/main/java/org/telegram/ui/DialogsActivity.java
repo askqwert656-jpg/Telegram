@@ -13996,15 +13996,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
-        final int headerColor = darkTheme ? Color.rgb(13, 6, 20) : Color.rgb(237, 231, 248);
         final int primaryColor = darkTheme ? Color.rgb(250, 241, 255) : Color.rgb(35, 22, 51);
         final int secondaryColor = darkTheme ? Color.rgb(225, 207, 241) : Color.rgb(99, 78, 125);
         final int headerDrawableId = darkTheme ? R.drawable.potuzhnogram_header_dark : R.drawable.potuzhnogram_header_light;
 
-        // Keep Telegram's native ActionBar dimensions and controls; only replace its surface artwork.
-        // Always re-apply the themed artwork because Telegram may reset the ActionBar background
-        // while rebinding theme colors or creating its blur layer.
-        actionBar.setBackgroundColor(headerColor);
+        // Clear the ActionBar blur scrim so it does not soften the custom PotuzhnoGram artwork.
+        // The native title, navigation and menu controls remain unchanged.
+        actionBar.setBackgroundColor(Color.TRANSPARENT);
         Drawable headerDrawable = actionBar.getResources().getDrawable(headerDrawableId).mutate();
         actionBar.setBackground(headerDrawable);
         actionBar.setTitleColor(primaryColor);
