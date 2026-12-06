@@ -11166,31 +11166,32 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (seekBarWaveform != null) {
             seekBarWaveform.setWaveform(waveform);
         }
+        final MessagesController messagesController = MessagesController.getInstance(currentAccount);
+        final boolean hasSavedTranscription = currentMessageObject.messageOwner != null && (
+            !TextUtils.isEmpty(currentMessageObject.messageOwner.voiceTranscription) ||
+            currentMessageObject.messageOwner.voiceTranscriptionFinal
+        );
+        final boolean hasFreeTrial = messagesController.transcribeAudioTrialWeeklyNumber > 0 &&
+            currentMessageObject.getDuration() <= messagesController.transcribeAudioTrialDurationMax;
+        final boolean showTrialTeaser = messagesController.transcribeAudioTrialWeeklyNumber <= 0 &&
+            !messagesController.premiumFeaturesBlocked() &&
+            !messagesController.didPressTranscribeButtonEnough() &&
+            !currentMessageObject.isOutOwner() &&
+            (
+                currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.voiceTranscriptionForce ||
+                currentMessageObject.getDuration() >= 60
+            );
         useTranscribeButton = (
             currentMessageObject != null &&
             !currentMessageObject.isQuickReply() &&
             !currentMessageObject.isRepostPreview &&
             (!currentMessageObject.isOutOwner() || currentMessageObject.isSent()) &&
             (
-                UserConfig.getInstance(currentAccount).isPremium()
-                ||
-                TranscribeButton.isFreeTranscribeInChat(currentMessageObject)
-                ||
-                MessagesController.getInstance(currentAccount).transcribeAudioTrialWeeklyNumber > 0 &&
-                currentMessageObject.getDuration() <= MessagesController.getInstance(currentAccount).transcribeAudioTrialDurationMax && (
-                    currentMessageObject.messageOwner != null && (
-                        !TextUtils.isEmpty(currentMessageObject.messageOwner.voiceTranscription) ||
-                        currentMessageObject.messageOwner.voiceTranscriptionFinal
-                    ) ||
-                    TranscribeButton.canTranscribeTrial(currentMessageObject) || true
-                )
-                ||
-                MessagesController.getInstance(currentAccount).transcribeAudioTrialWeeklyNumber <= 0 &&
-                !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() &&
-                !MessagesController.getInstance(currentAccount).didPressTranscribeButtonEnough() && !currentMessageObject.isOutOwner() && (
-                    currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.voiceTranscriptionForce ||
-                    currentMessageObject.getDuration() >= 60
-                )
+                UserConfig.getInstance(currentAccount).isPremium() ||
+                TranscribeButton.isFreeTranscribeInChat(currentMessageObject) ||
+                hasSavedTranscription ||
+                hasFreeTrial ||
+                showTrialTeaser
             ) && (
                 currentMessageObject.isVoice() && useSeekBarWaveform ||
                 currentMessageObject.isRoundVideo()
@@ -11198,6 +11199,31 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             (currentMessageObject.messageOwner.media == null || currentMessageObject.messageOwner.media.ttl_seconds == 0)
         );
         updateSeekBarWaveformWidth(null);
+    }
+
+    /**
+     * Re-evaluates the voice transcription control when server app configuration
+     * or the user's free-trial balance changes while this message is already visible.
+     */
+    public void updateTranscriptionAvailability() {
+        if (currentMessageObject == null ||
+            (documentAttachType != DOCUMENT_ATTACH_TYPE_AUDIO && documentAttachType != DOCUMENT_ATTACH_TYPE_ROUND)) {
+            return;
+        }
+
+        updateWaveform();
+        if (transcribeButton != null && currentMessageObject.messageOwner != null) {
+            transcribeButton.setOpen(
+                currentMessageObject.messageOwner.voiceTranscriptionOpen &&
+                currentMessageObject.messageOwner.voiceTranscriptionFinal &&
+                TranscribeButton.isVideoTranscriptionOpen(currentMessageObject),
+                true
+            );
+            transcribeButton.setLoading(TranscribeButton.isTranscribing(currentMessageObject), true);
+            transcribeButton.setLock(TranscribeButton.showTranscribeLock(currentMessageObject), true);
+        }
+        requestLayout();
+        invalidate();
     }
 
     private int seekBarWaveformTranslateX;

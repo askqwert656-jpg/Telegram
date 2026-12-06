@@ -2918,6 +2918,7 @@ public class ChatActivity extends BaseFragment implements
             .add(NotificationCenter.didCreatedNewDeleteTask)
             .add(NotificationCenter.messagePlayingDidStart)
             .add(NotificationCenter.updateMessageMedia)
+            .add(NotificationCenter.appConfigUpdated)
             .add(NotificationCenter.voiceTranscriptionUpdate)
             .add(NotificationCenter.animatedEmojiDocumentLoaded)
             .add(NotificationCenter.replaceMessagesObjects)
@@ -25238,15 +25239,12 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
             }
-        } else if (id == NotificationCenter.updateTranscriptionLock) {
+        } else if (id == NotificationCenter.updateTranscriptionLock || id == NotificationCenter.appConfigUpdated) {
             if (chatListView != null) {
                 for (int i = 0; i < chatListView.getChildCount(); ++i) {
                     View child = chatListView.getChildAt(i);
-                    if (child instanceof ChatMessageCell){
-                        ChatMessageCell cell = (ChatMessageCell) child;
-                        if (cell.transcribeButton != null) {
-                            cell.transcribeButton.setLock(TranscribeButton.showTranscribeLock(cell.getMessageObject()), true);
-                        }
+                    if (child instanceof ChatMessageCell) {
+                        ((ChatMessageCell) child).updateTranscriptionAvailability();
                     }
                 }
             }
