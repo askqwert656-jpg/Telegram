@@ -14622,19 +14622,61 @@ public class MessagesStorage extends BaseController {
             String midsStr = TextUtils.join(",", mids);
             database.executeFast(String.format(Locale.US, "UPDATE messages_v2 SET read_state = read_state | 2 WHERE mid IN (%s) AND uid = %d", midsStr, dialogId)).stepThis().dispose();
             if (date != 0) {
-                cursor = database.queryFinalized(String.format(Locale.US, "SELECT mid, ttl FROM messages_v2 WHERE mid IN (%s) AND uid = %d AND ttl > 0", midsStr, dialogId));
+                cursor = database.queryFinalized(String.format(Locale.US,
+                        "SELECT data, mid, date, ttl FROM messages_v2 WHERE mid IN (%s) AND uid = %d AND ttl > 0",
+                        midsStr, dialogId));
                 ArrayList<Integer> arrayList = null;
+                ArrayList<TLRPC.Message> expiringMessages = null;
                 while (cursor.next()) {
                     if (arrayList == null) {
                         arrayList = new ArrayList<>();
                     }
-                    arrayList.add(cursor.intValue(0));
-                }
-                if (arrayList != null) {
-                    emptyMessagesMedia(dialogId, arrayList);
+                    int messageId = cursor.intValue(1);
+                    arrayList.add(messageId);
+
+                    // Snapshot the original TL message and its attachment path before
+                    // emptyMessagesMedia replaces its photo/document with an Empty object.
+                    NativeByteBuffer data = cursor.byteBufferValue(0);
+                    if (data != null) {
+                        try {
+                            TLRPC.Message message = TLRPC.Message.TLdeserialize(
+                                    data, data.readInt32(false), false);
+                            if (message != null) {
+                                message.id = messageId;
+                                message.date = cursor.intValue(2);
+                                message.dialog_id = dialogId;
+                                if (message.ttl == 0) {
+                                    message.ttl = cursor.intValue(3);
+                                }
+                                message.readAttachPath(data, getUserConfig().clientUserId);
+                                if (expiringMessages == null) {
+                                    expiringMessages = new ArrayList<>();
+                                }
+                                expiringMessages.add(message);
+                            }
+                        } catch (Throwable error) {
+                            FileLog.e(error);
+                        } finally {
+                            data.reuse();
+                        }
+                    }
                 }
                 cursor.dispose();
                 cursor = null;
+
+                if (arrayList != null) {
+                    if (!DialogObject.isEncryptedDialog(dialogId) &&
+                            expiringMessages != null && !expiringMessages.isEmpty()) {
+                        // AyuGram-style capture: copy timed media first, then allow
+                        // Telegram's normal cleanup to replace/remove the source file.
+                        final ArrayList<Integer> messageIdsToExpire = new ArrayList<>(arrayList);
+                        Folder42ArchiveManager.saveExpiringMessagesBeforeBurn(
+                                currentAccount, expiringMessages,
+                                () -> emptyMessagesMedia(dialogId, messageIdsToExpire));
+                    } else {
+                        emptyMessagesMedia(dialogId, arrayList);
+                    }
+                }
             }
         } catch (Exception e) {
             checkSQLException(e);
