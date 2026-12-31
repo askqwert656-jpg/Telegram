@@ -364,15 +364,20 @@ public final class Folder42ArchiveManager {
                     final String savedTitle = title;
                     final int savedType = chatType;
                     final long savedDialogId = dialogId;
+                    final long savedMessageId = message.id;
+                    final long savedSenderId = senderId;
+                    final String savedBody = body;
+                    final String savedMediaMetadata = initialMediaMetadata;
+                    final int savedMessageDate = message.date;
                     db.runInTransaction(() -> {
                         long now = System.currentTimeMillis();
                         db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
                                 chatId, savedTitle, savedType, now, now, true));
-                        ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, message.id);
+                        ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, savedMessageId);
                         if (previous == null) {
                             db.folder42Dao().insertMessage(new ArchivedMessageEntity(
-                                    chatId + ":" + message.id, chatId, message.id, senderId, body,
-                                    message.date, 0, null, initialMediaMetadata));
+                                    chatId + ":" + savedMessageId, chatId, savedMessageId, savedSenderId, savedBody,
+                                    savedMessageDate, 0, null, savedMediaMetadata));
                         }
                     });
 
