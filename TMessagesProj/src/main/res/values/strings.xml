@@ -11706,6 +11706,8 @@
     <string name="Folder42MessageWithoutText">Message without text</string>
     <string name="Folder42FullCopyLabel">  ·  FULL COPY</string>
     <string name="Folder42DeletedLabel">  ·  DELETED</string>
+    <string name="Folder42ExpiredLabel">  ·  SELF-DESTRUCTED</string>
+    <string name="Folder42MessageExpired">Message disappeared by its timer.</string>
     <string name="Folder42EditedLabel">  ·  EDITED</string>
     <string name="Folder42SavedText">Saved text: </string>
     <string name="Folder42EditedAt">Edited: </string>
