@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteStatement;
 import android.net.Uri;
 
 import com.example.tgarchive.database.Folder42Database;
@@ -396,12 +397,59 @@ public final class Folder42BackupManager {
                 tables.close();
             }
 
-            database.execSQL(
-                    "UPDATE folder42_messages SET media_metadata = " +
-                            "substr(media_metadata,1,instr(media_metadata,'|')) || ? || " +
-                            "substr(media_metadata, instr(media_metadata, '/folder42_media/') + length('/folder42_media/')) " +
-                            "WHERE media_metadata IS NOT NULL AND instr(media_metadata, '/folder42_media/') > 0",
-                    new Object[]{mediaPathPrefix});
+            // Rebase both the full attachment path and the optional inline preview path.
+            // The second field can also be "not_downloaded" when only a Telegram thumb
+            // was available, so replacing everything after the first pipe is incorrect.
+            ArrayList<String[]> metadataUpdates = new ArrayList<>();
+            Cursor mediaRows = database.rawQuery(
+                    "SELECT record_id, media_metadata FROM folder42_messages WHERE media_metadata IS NOT NULL",
+                    null);
+            try {
+                while (mediaRows.moveToNext()) {
+                    String recordId = mediaRows.getString(0);
+                    String metadata = mediaRows.getString(1);
+                    if (metadata == null) continue;
+                    String[] parts = metadata.split("\\|", 3);
+                    if (parts.length < 2) continue;
+                    boolean changed = false;
+                    for (int i = 1; i < parts.length; i++) {
+                        String value = parts[i];
+                        if (value == null || value.length() == 0) continue;
+                        int marker = value.indexOf("/folder42_media/");
+                        if (marker >= 0) {
+                            parts[i] = mediaPathPrefix + value.substring(
+                                    marker + "/folder42_media/".length());
+                            changed = true;
+                        }
+                    }
+                    if (changed) {
+                        StringBuilder rebased = new StringBuilder(parts[0]);
+                        for (int i = 1; i < parts.length; i++) {
+                            rebased.append('|').append(parts[i]);
+                        }
+                        metadataUpdates.add(new String[]{recordId, rebased.toString()});
+                    }
+                }
+            } finally {
+                mediaRows.close();
+            }
+            if (!metadataUpdates.isEmpty()) {
+                database.beginTransaction();
+                SQLiteStatement updateMetadata = database.compileStatement(
+                        "UPDATE folder42_messages SET media_metadata = ? WHERE record_id = ?");
+                try {
+                    for (String[] update : metadataUpdates) {
+                        updateMetadata.clearBindings();
+                        updateMetadata.bindString(1, update[1]);
+                        updateMetadata.bindString(2, update[0]);
+                        updateMetadata.executeUpdateDelete();
+                    }
+                    database.setTransactionSuccessful();
+                } finally {
+                    updateMetadata.close();
+                    database.endTransaction();
+                }
+            }
             Cursor checkpoint = database.rawQuery("PRAGMA wal_checkpoint(FULL)", null);
             checkpoint.close();
         } finally {
