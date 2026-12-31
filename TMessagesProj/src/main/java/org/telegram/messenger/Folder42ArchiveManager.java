@@ -50,7 +50,7 @@ public final class Folder42ArchiveManager {
         executor.execute(() -> {
             try {
                 // Let in-flight copy operations finish before deleting this chat's media directory.
-                awaitMediaTasks();
+                if (!awaitMediaTasks()) return;
                 Folder42Database db = Folder42Database.getInstance(appContext);
                 db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(chatId));
                 deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media/" + dialogId));
@@ -96,17 +96,18 @@ public final class Folder42ArchiveManager {
         return size;
     }
 
-    private static void awaitMediaTasks() {
+    private static boolean awaitMediaTasks() {
         synchronized (mediaTaskLock) {
             while (activeMediaTasks > 0) {
                 try {
                     mediaTaskLock.wait();
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
-                    return;
+                    return false;
                 }
             }
         }
+        return true;
     }
 
     /** Deletes only Folder 42's saved attachment copies; text and edit/delete history remain. */
@@ -120,7 +121,7 @@ public final class Folder42ArchiveManager {
             long freed = -1L;
             try {
                 // No new media task can be queued here: all archive writes share this executor.
-                awaitMediaTasks();
+                if (!awaitMediaTasks()) return;
                 long before = getArchivedMediaSizeBytes(appContext);
                 Folder42Database db = Folder42Database.getInstance(appContext);
                 db.runInTransaction(() -> db.folder42Dao().clearAllMediaReferences());
