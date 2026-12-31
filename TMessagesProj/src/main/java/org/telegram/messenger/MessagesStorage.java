@@ -12124,7 +12124,7 @@ public class MessagesStorage extends BaseController {
         final long selfId = getUserConfig().getClientUserId();
         LongSparseArray<Boolean> archivedDialogCache = new LongSparseArray<>();
         for (TLRPC.Message message : messages) {
-            if (message == null || message.id <= 0) continue;
+            if (message == null || message.id == 0 || (message.id < 0 && !DialogObject.isEncryptedDialog(MessageObject.getDialogId(message)))) continue;
             long dialogId = MessageObject.getDialogId(message);
             if (dialogId == 0) continue;
             // putMessagesInternal also receives public-chat search results and previews.
