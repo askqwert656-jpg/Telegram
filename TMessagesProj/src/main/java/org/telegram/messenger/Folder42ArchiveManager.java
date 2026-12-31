@@ -350,8 +350,9 @@ public final class Folder42ArchiveManager {
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null) return null;
         String mediaType = media.getClass().getSimpleName();
+        // A cache path may not exist yet for media that has never been downloaded.
+        // Resolve it again after asking FileLoader to fetch the attachment.
         File source = FileLoader.getInstance(account).getPathToMessage(message, false);
-        if (source == null) return mediaType + "|not_downloaded";
 
         boolean canDownload = false;
         TLRPC.Document document = null;
@@ -375,10 +376,10 @@ public final class Folder42ArchiveManager {
             }
         }
 
-        if (!source.isFile() && !canDownload) {
+        if ((source == null || !source.isFile()) && !canDownload) {
             return mediaType + "|not_supported";
         }
-        if (!source.isFile()) {
+        if (source == null || !source.isFile()) {
             try {
                 if (document != null) {
                     FileLoader.getInstance(account).loadFile(document, message, 1, 0);
@@ -389,12 +390,16 @@ public final class Folder42ArchiveManager {
                         FileLoader.getInstance(account).loadFile(ImageLocation.getForObject(size, photo), message, null, 1, 0);
                     }
                 }
-                long deadline = System.currentTimeMillis() + 45000;
-                while (!source.isFile() && System.currentTimeMillis() < deadline) {
+                long deadline = System.currentTimeMillis() + 90000;
+                while (System.currentTimeMillis() < deadline) {
                     if (Thread.currentThread().isInterrupted()) {
                         return mediaType + "|not_downloaded";
                     }
-                    Thread.sleep(250);
+                    source = FileLoader.getInstance(account).getPathToMessage(message, false);
+                    if (source != null && source.isFile() && source.length() > 0) {
+                        break;
+                    }
+                    Thread.sleep(300);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -403,7 +408,7 @@ public final class Folder42ArchiveManager {
                 FileLog.e(e);
             }
         }
-        if (!source.isFile() || source.length() <= 0) {
+        if (source == null || !source.isFile() || source.length() <= 0) {
             return mediaType + "|not_downloaded";
         }
         File temp = null;
