@@ -234,7 +234,7 @@ public final class Folder42ArchiveManager {
 
     public static void saveMessage(int account, long dialogId, String chatTitle, int chatType,
                                    long messageId, long senderId, String text, long date, TLRPC.Message sourceMessage) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) || messageId == 0 ||
+        if (dialogId == 0 || messageId == 0 ||
                 sourceMessage == null || sourceMessage.id != messageId || ApplicationLoader.applicationContext == null) {
             return;
         }
@@ -519,7 +519,7 @@ public final class Folder42ArchiveManager {
 
     public static void saveFullConversation(int account, long dialogId, String chatTitle, int chatType,
                                             java.util.ArrayList<TLRPC.Message> messages, boolean completeHistory, Runnable completion) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) || messages == null ||
+        if (dialogId == 0 || messages == null ||
                 ApplicationLoader.applicationContext == null) {
             if (completion != null) AndroidUtilities.runOnUIThread(completion);
             return;
@@ -614,7 +614,7 @@ public final class Folder42ArchiveManager {
 
     public static void recordEditForAccount(int account, long dialogId, String chatTitle, int chatType,
                                             long messageId, String newText, long messageDate, long editedAt) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) || messageId == 0 ||
+        if (dialogId == 0 || messageId == 0 ||
                 ApplicationLoader.applicationContext == null) {
             return;
         }
@@ -698,7 +698,7 @@ public final class Folder42ArchiveManager {
      */
     public static void recordDeleteForAccountDurable(int account, long dialogId, String chatTitle,
                                                      int chatType, long messageId, long deletedAt) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) || messageId == 0 ||
+        if (dialogId == 0 || messageId == 0 ||
                 ApplicationLoader.applicationContext == null) return;
         long eventTime = deletedAt > 0 ? deletedAt : System.currentTimeMillis();
         String eventId = account + ":" + dialogId + ":" + messageId + ":" + eventTime;
@@ -817,7 +817,7 @@ public final class Folder42ArchiveManager {
 
     public static void recordDeleteForAccount(int account, long dialogId, String chatTitle,
                                               int chatType, long messageId, long deletedAt) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) || messageId == 0 ||
+        if (dialogId == 0 || messageId == 0 ||
                 ApplicationLoader.applicationContext == null) return;
         executor.execute(() -> {
             try {
@@ -831,8 +831,7 @@ public final class Folder42ArchiveManager {
 
     private static void recordDeleteNow(Folder42Database db, int account, long dialogId, String chatTitle,
                                         int chatType, long messageId, long deletedAt) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) ||
-                isInStandardArchive(account, dialogId)) return;
+        if (dialogId == 0 || isInStandardArchive(account, dialogId)) return;
         String chatId = String.valueOf(dialogId);
         awaitPendingMedia(chatId, messageId);
         cleanupExpiredMessagesNow(db);
