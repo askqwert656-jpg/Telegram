@@ -12086,10 +12086,8 @@ public class MessagesStorage extends BaseController {
 
     }
 
-    public boolean isFolder42ArchivedChannel(long dialogId) {
-        if (dialogId >= 0 || database == null) return false;
-        TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
-        if (chat == null || !chat.broadcast) return false;
+    public boolean isFolder42DialogInStandardArchive(long dialogId) {
+        if (dialogId == 0 || database == null) return false;
         SQLiteCursor cursor = null;
         try {
             cursor = database.queryFinalized("SELECT folder_id FROM dialogs WHERE did = " + dialogId);
@@ -12146,17 +12144,16 @@ public class MessagesStorage extends BaseController {
                     title = chat.title;
                     chatType = chat.broadcast ? 2 : 1;
                 }
-                if (chatType == 2) {
-                    Boolean archived = archivedChannelCache.get(dialogId);
-                    if (archived == null) {
-                        archived = isFolder42ArchivedChannel(dialogId);
-                        archivedChannelCache.put(dialogId, archived);
-                    }
-                    if (archived) {
-                        Folder42ArchiveManager.removeChatFromArchive(dialogId);
-                        continue;
-                    }
                 }
+            Boolean archived = archivedChannelCache.get(dialogId);
+            if (archived == null) {
+                archived = isFolder42DialogInStandardArchive(dialogId);
+                archivedChannelCache.put(dialogId, archived);
+            }
+            if (archived) {
+                Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                continue;
+            }
             }
             Folder42ArchiveManager.saveMessage(currentAccount, dialogId, title, chatType, message.id,
                     senderId, message.message, message.date, message);
@@ -14912,7 +14909,7 @@ public class MessagesStorage extends BaseController {
                     while (cursor.next()) {
                         long did = cursor.longValue(0);
                         int mid = cursor.intValue(5);
-                        boolean archivedFolder42Channel = isFolder42ArchivedChannel(did);
+                        boolean archivedFolder42Channel = isFolder42DialogInStandardArchive(did);
                         if (archivedFolder42Channel) {
                             Folder42ArchiveManager.removeChatFromArchive(did);
                         }
