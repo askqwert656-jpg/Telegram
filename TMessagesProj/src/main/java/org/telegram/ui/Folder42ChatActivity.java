@@ -52,6 +52,7 @@ import java.io.File;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.Calendar;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -656,14 +657,53 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         adapter = null;
     }
 
+    private long getMessageTimestamp(ArchivedMessageEntity message) {
+        if (message == null) return 0;
+        long timestamp = message.date;
+        if (timestamp <= 0) {
+            timestamp = message.deletedAt != null ? message.deletedAt : message.editedAt;
+        }
+        if (timestamp <= 0) return 0;
+        // Telegram message dates are Unix seconds; local event timestamps are milliseconds.
+        return timestamp > 100000000000L ? timestamp : timestamp * 1000L;
+    }
+
+    private boolean isSameCalendarDay(long firstTimestamp, long secondTimestamp) {
+        if (firstTimestamp <= 0 || secondTimestamp <= 0) {
+            return firstTimestamp == secondTimestamp;
+        }
+        Calendar first = Calendar.getInstance();
+        first.setTimeInMillis(firstTimestamp);
+        Calendar second = Calendar.getInstance();
+        second.setTimeInMillis(secondTimestamp);
+        return first.get(Calendar.ERA) == second.get(Calendar.ERA)
+                && first.get(Calendar.YEAR) == second.get(Calendar.YEAR)
+                && first.get(Calendar.DAY_OF_YEAR) == second.get(Calendar.DAY_OF_YEAR);
+    }
+
     private class MessageAdapter extends RecyclerView.Adapter<MessageHolder> {
         @Override
         public MessageHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            LinearLayout itemContainer = new LinearLayout(parent.getContext());
+            itemContainer.setOrientation(LinearLayout.VERTICAL);
+            itemContainer.setLayoutParams(new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView dateHeader = new TextView(parent.getContext());
+            dateHeader.setGravity(Gravity.CENTER);
+            dateHeader.setTextSize(12);
+            dateHeader.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            dateHeader.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(10),
+                    AndroidUtilities.dp(12), AndroidUtilities.dp(5));
+            itemContainer.addView(dateHeader, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             LinearLayout row = new LinearLayout(parent.getContext());
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
             row.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(3), AndroidUtilities.dp(8), AndroidUtilities.dp(3));
-            row.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            itemContainer.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             int maxBubbleWidth = (int) (AndroidUtilities.displaySize.x * 0.82f);
             MaxWidthLinearLayout bubble = new MaxWidthLinearLayout(parent.getContext(), maxBubbleWidth);
@@ -759,13 +799,23 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             bubble.addView(meta, metaParams);
 
             row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new MessageHolder(row, bubble, body, previewContainer, preview, videoPlayOverlay,
+            return new MessageHolder(itemContainer, row, dateHeader, bubble, body, previewContainer, preview, videoPlayOverlay,
                     audioControls, audioPlayButton, audioSeek, audioDuration, media, meta);
         }
 
         @Override
         public void onBindViewHolder(MessageHolder holder, int position) {
             ArchivedMessageEntity message = messages.get(position);
+            long messageTimestamp = getMessageTimestamp(message);
+            boolean showDateHeader = position == 0 ||
+                    !isSameCalendarDay(getMessageTimestamp(messages.get(position - 1)), messageTimestamp);
+            if (messageTimestamp > 0) {
+                holder.dateHeader.setText(DateFormat.getDateInstance(DateFormat.LONG)
+                        .format(new Date(messageTimestamp)));
+                holder.dateHeader.setVisibility(showDateHeader ? View.VISIBLE : View.GONE);
+            } else {
+                holder.dateHeader.setVisibility(View.GONE);
+            }
             boolean outgoing = message.senderId == UserConfig.getInstance(currentAccount).clientUserId;
             holder.row.setGravity((outgoing ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
             boolean hasText = message.text != null && !message.text.trim().isEmpty() && !isGeneratedAttachmentText(message);
@@ -873,14 +923,16 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     holder.media.setVisibility(View.GONE);
                 }
             }
-            String date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(message.date * 1000L));
+            String date = messageTimestamp > 0
+                    ? DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(messageTimestamp))
+                    : "";
             String state;
             if (message.archiveType == 1) {
                 state = LocaleController.getString("Folder42FullCopyLabel", R.string.Folder42FullCopyLabel);
             } else {
                 state = message.deletedAt != null ? LocaleController.getString("Folder42DeletedLabel", R.string.Folder42DeletedLabel) : (message.editedAt > 0 ? LocaleController.getString("Folder42EditedLabel", R.string.Folder42EditedLabel) : "");
             }
-            holder.meta.setText(date + state);
+            holder.meta.setText(date + (state.isEmpty() ? "" : (date.isEmpty() ? "" : " · ") + state));
             holder.itemView.setOnClickListener(v -> showMessageHistory(message));
             holder.itemView.setOnLongClickListener(v -> {
                 Context context = getParentActivity();
@@ -928,6 +980,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
 
     private static class MessageHolder extends RecyclerView.ViewHolder {
         final LinearLayout row;
+        final TextView dateHeader;
         final LinearLayout bubble;
         final TextView body;
         final FrameLayout previewContainer;
@@ -939,12 +992,14 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         final TextView audioDuration;
         final TextView media;
         final TextView meta;
-        MessageHolder(View itemView, LinearLayout bubble, TextView body, FrameLayout previewContainer,
-                      ImageView preview, TextView videoPlayOverlay, LinearLayout audioControls,
+        MessageHolder(View itemView, LinearLayout row, TextView dateHeader, LinearLayout bubble,
+                      TextView body, FrameLayout previewContainer, ImageView preview,
+                      TextView videoPlayOverlay, LinearLayout audioControls,
                       TextView audioPlayButton, SeekBar audioSeek, TextView audioDuration,
                       TextView media, TextView meta) {
             super(itemView);
-            this.row = (LinearLayout) itemView;
+            this.row = row;
+            this.dateHeader = dateHeader;
             this.bubble = bubble;
             this.body = body;
             this.previewContainer = previewContainer;
