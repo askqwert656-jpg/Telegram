@@ -11715,6 +11715,10 @@
     <string name="Folder42Sender">Sender: </string>
     <string name="Folder42AttachmentSaved">Attachment saved separately.</string>
     <string name="Folder42AttachmentNotDownloaded">The attachment could not be downloaded when the copy was created.</string>
+    <string name="Folder42PreviewOnly">Telegram preview saved. The full timed attachment was not available in the local cache.</string>
+    <string name="Folder42SaveAvailableCopyDescription">Save available messages to Folder 42</string>
+    <string name="Folder42NoLocalMessages">No locally available messages to save.</string>
+    <string name="Folder42LocalCopySaved">Saved %1$d available messages to Folder 42.</string>
     <string name="Folder42PlayAudio">Play audio</string>
     <string name="Folder42PauseAudio">Pause audio</string>
     <string name="Folder42AudioPreparing">Loading audio…</string>
