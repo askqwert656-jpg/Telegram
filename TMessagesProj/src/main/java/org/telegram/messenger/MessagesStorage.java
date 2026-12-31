@@ -12122,7 +12122,7 @@ public class MessagesStorage extends BaseController {
     private void saveFolder42Baselines(ArrayList<TLRPC.Message> messages) {
         if (messages == null || messages.isEmpty()) return;
         final long selfId = getUserConfig().getClientUserId();
-        LongSparseArray<Boolean> archivedChannelCache = new LongSparseArray<>();
+        LongSparseArray<Boolean> archivedDialogCache = new LongSparseArray<>();
         for (TLRPC.Message message : messages) {
             if (message == null || message.id <= 0) continue;
             long dialogId = MessageObject.getDialogId(message);
@@ -12130,6 +12130,15 @@ public class MessagesStorage extends BaseController {
             // putMessagesInternal also receives public-chat search results and previews.
             // Only archive baselines for dialogs that exist in the real dialog list.
             if (!isFolder42DialogTracked(dialogId)) continue;
+            Boolean archived = archivedDialogCache.get(dialogId);
+            if (archived == null) {
+                archived = isFolder42DialogInStandardArchive(dialogId);
+                archivedDialogCache.put(dialogId, archived);
+            }
+            if (archived) {
+                Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                continue;
+            }
             long senderId = message.out ? selfId : (message.from_id != null
                     ? DialogObject.getPeerDialogId(message.from_id)
                     : (dialogId > 0 ? dialogId : 0));
@@ -12144,16 +12153,6 @@ public class MessagesStorage extends BaseController {
                     title = chat.title;
                     chatType = chat.broadcast ? 2 : 1;
                 }
-                }
-            Boolean archived = archivedChannelCache.get(dialogId);
-            if (archived == null) {
-                archived = isFolder42DialogInStandardArchive(dialogId);
-                archivedChannelCache.put(dialogId, archived);
-            }
-            if (archived) {
-                Folder42ArchiveManager.removeChatFromArchive(dialogId);
-                continue;
-            }
             }
             Folder42ArchiveManager.saveMessage(currentAccount, dialogId, title, chatType, message.id,
                     senderId, message.message, message.date, message);
