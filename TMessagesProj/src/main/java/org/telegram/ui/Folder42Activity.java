@@ -32,6 +32,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.messenger.Folder42Notifications;
 import org.telegram.messenger.Folder42ArchiveManager;
+import org.telegram.messenger.Folder42BackupManager;
 import org.telegram.messenger.R;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.tgnet.TLRPC;
