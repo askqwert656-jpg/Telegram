@@ -409,6 +409,10 @@ public final class Folder42ArchiveManager {
         // Resolve it again after asking FileLoader to fetch the attachment.
         File source = FileLoader.getInstance(account).getPathToMessage(message, false);
 
+        // TTL media is resolved by getPathToMessage() from FileLoader's cache directory.
+        // Request the download in that same cache directory or the subsequent path poll
+        // will wait for a file that FileLoader wrote somewhere else.
+        int cacheType = media.ttl_seconds != 0 ? 1 : 0;
         boolean canDownload = false;
         TLRPC.Document document = null;
         TLRPC.Photo photo = null;
@@ -437,12 +441,12 @@ public final class Folder42ArchiveManager {
         if (source == null || !source.isFile()) {
             try {
                 if (document != null) {
-                    FileLoader.getInstance(account).loadFile(document, message, 1, 0);
+                    FileLoader.getInstance(account).loadFile(document, message, 1, cacheType);
                 } else if (photo != null) {
                     TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(
                             photo.sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
                     if (size != null) {
-                        FileLoader.getInstance(account).loadFile(ImageLocation.getForObject(size, photo), message, null, 1, 0);
+                        FileLoader.getInstance(account).loadFile(ImageLocation.getForObject(size, photo), message, null, 1, cacheType);
                     }
                 }
                 long deadline = System.currentTimeMillis() + 90000;
