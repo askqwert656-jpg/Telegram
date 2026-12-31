@@ -1,6 +1,9 @@
 package org.telegram.messenger;
 
 import android.text.TextUtils;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 
 import com.example.tgarchive.database.ArchivedChatEntity;
 import com.example.tgarchive.database.ArchivedMessageEntity;
@@ -369,10 +372,13 @@ public final class Folder42ArchiveManager {
 
     private static void deleteArchivedMediaFile(String metadata) {
         if (metadata == null) return;
-        int separator = metadata.indexOf('|');
-        if (separator < 0 || separator == metadata.length() - 1) return;
-        String path = metadata.substring(separator + 1);
-        if (path.startsWith("/") || path.contains(File.separator)) {
+        String[] parts = metadata.split("\\|", 3);
+        for (int i = 1; i < parts.length; i++) {
+            String path = parts[i];
+            if (TextUtils.isEmpty(path) || "not_downloaded".equals(path) ||
+                    "not_saved".equals(path) || "not_supported".equals(path)) {
+                continue;
+            }
             File file = new File(path);
             if (file.isFile()) file.delete();
         }
@@ -416,14 +422,11 @@ public final class Folder42ArchiveManager {
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null) return null;
         String mediaType = media.getClass().getSimpleName();
-        // A cache path may not exist yet for media that has never been downloaded.
-        // Resolve it again after asking FileLoader to fetch the attachment.
         File source = FileLoader.getInstance(account).getPathToMessage(message, false);
 
-        // TTL media is resolved by getPathToMessage() from FileLoader's cache directory.
-        // Request the download in that same cache directory or the subsequent path poll
-        // will wait for a file that FileLoader wrote somewhere else.
         int cacheType = media.ttl_seconds != 0 ? 1 : 0;
+        boolean secretTimedMedia = DialogObject.isEncryptedDialog(dialogId) &&
+                (media.ttl_seconds != 0 || message.ttl > 0);
         boolean canDownload = false;
         TLRPC.Document document = null;
         TLRPC.Photo photo = null;
@@ -446,10 +449,11 @@ public final class Folder42ArchiveManager {
             }
         }
 
-        if ((source == null || !source.isFile()) && !canDownload) {
-            return mediaType + "|not_supported";
-        }
-        if (source == null || !source.isFile()) {
+        // Timed media in secret chats is not fetched in the background. Telegram's
+        // already-decrypted cached file or embedded thumbnail may be copied, but
+        // Folder 42 must not open or force-download disappearing media itself.
+        if ((source == null || !source.isFile() || source.length() <= 0) &&
+                canDownload && !secretTimedMedia) {
             try {
                 if (document != null) {
                     FileLoader.getInstance(account).loadFile(document, message, 1, cacheType);
@@ -457,13 +461,14 @@ public final class Folder42ArchiveManager {
                     TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(
                             photo.sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
                     if (size != null) {
-                        FileLoader.getInstance(account).loadFile(ImageLocation.getForObject(size, photo), message, null, 1, cacheType);
+                        FileLoader.getInstance(account).loadFile(
+                                ImageLocation.getForObject(size, photo), message, null, 1, cacheType);
                     }
                 }
                 long deadline = System.currentTimeMillis() + 90000;
                 while (System.currentTimeMillis() < deadline) {
                     if (Thread.currentThread().isInterrupted()) {
-                        return mediaType + "|not_downloaded";
+                        break;
                     }
                     source = FileLoader.getInstance(account).getPathToMessage(message, false);
                     if (source != null && source.isFile() && source.length() > 0) {
@@ -473,19 +478,21 @@ public final class Folder42ArchiveManager {
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return mediaType + "|not_downloaded";
             } catch (Exception e) {
                 FileLog.e(e);
             }
         }
+
+        String thumbnailPath = archiveMessageThumbnail(dialogId, message, archiveType, source);
         if (source == null || !source.isFile() || source.length() <= 0) {
-            return mediaType + "|not_downloaded";
+            return mediaType + "|not_downloaded|" + (thumbnailPath == null ? "" : thumbnailPath);
         }
+
         File temp = null;
         try {
             File root = new File(ApplicationLoader.applicationContext.getFilesDir(), "folder42_media/" + dialogId);
             if (!root.exists() && !root.mkdirs()) {
-                return mediaType + "|not_saved";
+                return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
             }
             String scope = archiveType == 1 ? "full_" : "event_";
             File destination = new File(root, message.id + "_" + scope + source.getName());
@@ -502,18 +509,113 @@ public final class Folder42ArchiveManager {
                 }
                 if (destination.exists() && !destination.delete()) {
                     temp.delete();
-                    return mediaType + "|not_saved";
+                    return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
                 }
                 if (!temp.renameTo(destination)) {
                     temp.delete();
-                    return mediaType + "|not_saved";
+                    return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
                 }
             }
-            return mediaType + "|" + destination.getAbsolutePath();
+            return mediaType + "|" + destination.getAbsolutePath() + "|" +
+                    (thumbnailPath == null ? "" : thumbnailPath);
         } catch (Exception e) {
             FileLog.e(e);
             if (temp != null && temp.exists()) temp.delete();
-            return mediaType + "|not_saved";
+            return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
+        }
+    }
+
+    private static String archiveMessageThumbnail(long dialogId, TLRPC.Message message,
+                                                   int archiveType, File source) {
+        Bitmap bitmap = null;
+        try {
+            TLRPC.MessageMedia media = MessageObject.getMedia(message);
+            if (media != null && media.photo != null && media.photo.sizes != null) {
+                for (int i = 0; i < media.photo.sizes.size(); i++) {
+                    TLRPC.PhotoSize size = media.photo.sizes.get(i);
+                    if (size instanceof TLRPC.TL_photoCachedSize &&
+                            size.bytes != null && size.bytes.length > 0) {
+                        bitmap = BitmapFactory.decodeByteArray(size.bytes, 0, size.bytes.length);
+                        if (bitmap != null) break;
+                    }
+                }
+            }
+            if (bitmap == null && media != null && media.document != null &&
+                    media.document.thumbs != null) {
+                for (int i = 0; i < media.document.thumbs.size(); i++) {
+                    TLRPC.PhotoSize size = media.document.thumbs.get(i);
+                    if (size instanceof TLRPC.TL_photoCachedSize &&
+                            size.bytes != null && size.bytes.length > 0) {
+                        bitmap = BitmapFactory.decodeByteArray(size.bytes, 0, size.bytes.length);
+                        if (bitmap != null) break;
+                    }
+                }
+            }
+
+            if (bitmap == null && source != null && source.isFile() && source.length() > 0) {
+                if (MessageObject.isVideoMessage(message) || MessageObject.isRoundVideoMessage(message)) {
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(source.getAbsolutePath());
+                        bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    } finally {
+                        try { retriever.release(); } catch (Exception ignored) {}
+                    }
+                } else {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(source.getAbsolutePath(), bounds);
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        int sample = 1;
+                        while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) {
+                            sample *= 2;
+                        }
+                        BitmapFactory.Options options = new BitmapFactory.Options();
+                        options.inSampleSize = sample;
+                        options.inPreferredConfig = Bitmap.Config.RGB_565;
+                        bitmap = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
+                    }
+                }
+            }
+            if (bitmap == null) return null;
+
+            int maxEdge = Math.max(bitmap.getWidth(), bitmap.getHeight());
+            if (maxEdge > 480) {
+                float scale = 480f / maxEdge;
+                Bitmap scaled = Bitmap.createScaledBitmap(bitmap,
+                        Math.max(1, Math.round(bitmap.getWidth() * scale)),
+                        Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
+                if (scaled != bitmap) bitmap.recycle();
+                bitmap = scaled;
+            }
+
+            File root = new File(ApplicationLoader.applicationContext.getFilesDir(),
+                    "folder42_media/" + dialogId);
+            if (!root.exists() && !root.mkdirs()) return null;
+            String scope = archiveType == 1 ? "full_" : "event_";
+            File destination = new File(root, message.id + "_" + scope + "preview.jpg");
+            File temp = new File(root, destination.getName() + ".tmp");
+            try (FileOutputStream output = new FileOutputStream(temp)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 84, output)) {
+                    temp.delete();
+                    return null;
+                }
+                output.getFD().sync();
+            }
+            if (destination.exists() && !destination.delete()) {
+                temp.delete();
+                return null;
+            }
+            if (!temp.renameTo(destination)) {
+                temp.delete();
+                return null;
+            }
+            return destination.getAbsolutePath();
+        } catch (Throwable error) {
+            FileLog.e(error);
+            return null;
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
         }
     }
 
