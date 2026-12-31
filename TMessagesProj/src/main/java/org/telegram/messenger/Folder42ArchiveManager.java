@@ -563,12 +563,13 @@ public final class Folder42ArchiveManager {
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null) return null;
         String mediaType = media.getClass().getSimpleName();
-        if (message.ttl > 0 || media.ttl_seconds > 0) {
+        boolean timedMessage = message.ttl > 0 || media.ttl_seconds > 0;
+        if (timedMessage) {
             mediaType = "TTL:" + mediaType;
         }
-        File source = FileLoader.getInstance(account).getPathToMessage(message, false);
+        File source = FileLoader.getInstance(account).getPathToMessage(message, timedMessage, false);
 
-        int cacheType = media.ttl_seconds != 0 ? 1 : 0;
+        int cacheType = timedMessage ? 1 : 0;
         boolean secretTimedMedia = DialogObject.isEncryptedDialog(dialogId) &&
                 (media.ttl_seconds != 0 || message.ttl > 0);
         boolean canDownload = false;
@@ -664,7 +665,7 @@ public final class Folder42ArchiveManager {
                 long deadline = System.currentTimeMillis() + 90000;
                 while (System.currentTimeMillis() < deadline) {
                     if (Thread.currentThread().isInterrupted()) break;
-                    source = FileLoader.getInstance(account).getPathToMessage(message, false);
+                    source = FileLoader.getInstance(account).getPathToMessage(message, timedMessage, false);
                     if (source != null && source.isFile() && source.length() > 0) break;
                     Thread.sleep(300);
                 }
