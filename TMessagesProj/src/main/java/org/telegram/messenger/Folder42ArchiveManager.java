@@ -531,7 +531,10 @@ public final class Folder42ArchiveManager {
             boolean saved = false;
             ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
             try {
-                if (isInStandardArchive(account, dialogId)) return;
+                if (isInStandardArchive(account, dialogId)) {
+                    if (completion != null) AndroidUtilities.runOnUIThread(completion);
+                    return;
+                }
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 List<ArchivedMessageEntity> previousFull = completeHistory
                         ? db.folder42Dao().getFullMessages(chatId) : java.util.Collections.emptyList();
