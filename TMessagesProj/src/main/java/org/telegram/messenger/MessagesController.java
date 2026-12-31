@@ -18704,9 +18704,11 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     long archiveSenderId = message.from_id == null ? 0 : DialogObject.getPeerDialogId(message.from_id);
                     String archiveMedia = message.media == null ? null : message.media.getClass().getSimpleName();
-                    if (archiveChatType == 2 && getMessagesStorage().isFolder42ArchivedChannel(message.dialog_id)) {
+                    boolean trackedFolder42Dialog = getMessagesStorage().isFolder42DialogTracked(message.dialog_id);
+                    boolean archivedFolder42Dialog = getMessagesStorage().isFolder42DialogInStandardArchive(message.dialog_id);
+                    if (archivedFolder42Dialog) {
                         Folder42ArchiveManager.removeChatFromArchive(message.dialog_id);
-                    } else {
+                    } else if (trackedFolder42Dialog) {
                         Folder42ArchiveManager.saveMessage(currentAccount, message.dialog_id, archiveTitle, archiveChatType,
                                 message.id, archiveSenderId, message.message, message.date, message);
                     }
@@ -19477,8 +19479,8 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 String archiveTitle = archiveChat == null ? "" : archiveChat.title;
                 int archiveChatType = archiveChat == null ? 1 : (archiveChat.broadcast ? 2 : 1);
-                boolean archivedFolder42Channel = archiveChatType == 2
-                        && getMessagesStorage().isFolder42ArchivedChannel(-((long) update.channel_id));
+                boolean archivedFolder42Channel =
+                        getMessagesStorage().isFolder42DialogInStandardArchive(-((long) update.channel_id));
                 if (archivedFolder42Channel) {
                     Folder42ArchiveManager.removeChatFromArchive(-((long) update.channel_id));
                 } else {
@@ -19645,9 +19647,11 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     archiveTitle = archivePeer == null ? "" : UserObject.getUserName(archivePeer);
                 }
-                if (archiveChatType == 2 && getMessagesStorage().isFolder42ArchivedChannel(message.dialog_id)) {
+                boolean trackedFolder42Dialog = getMessagesStorage().isFolder42DialogTracked(message.dialog_id);
+                boolean archivedFolder42Dialog = getMessagesStorage().isFolder42DialogInStandardArchive(message.dialog_id);
+                if (archivedFolder42Dialog) {
                     Folder42ArchiveManager.removeChatFromArchive(message.dialog_id);
-                } else {
+                } else if (trackedFolder42Dialog) {
                     Folder42ArchiveManager.recordEdit(message.dialog_id, archiveTitle, archiveChatType,
                             message.id, message.message, message.date * 1000L, System.currentTimeMillis());
                 }

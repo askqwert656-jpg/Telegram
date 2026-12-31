@@ -12105,7 +12105,7 @@ public class MessagesStorage extends BaseController {
      * part of the user's actual dialog list. Folder 42 must never treat those cached
      * messages as conversations the user has joined or added.
      */
-    private boolean isFolder42DialogTracked(long dialogId) {
+    public boolean isFolder42DialogTracked(long dialogId) {
         if (dialogId == 0 || database == null) return false;
         SQLiteCursor cursor = null;
         try {
@@ -14908,8 +14908,9 @@ public class MessagesStorage extends BaseController {
                     while (cursor.next()) {
                         long did = cursor.longValue(0);
                         int mid = cursor.intValue(5);
-                        boolean archivedFolder42Channel = isFolder42DialogInStandardArchive(did);
-                        if (archivedFolder42Channel) {
+                        boolean trackedFolder42Dialog = isFolder42DialogTracked(did);
+                        boolean archivedFolder42Dialog = isFolder42DialogInStandardArchive(did);
+                        if (archivedFolder42Dialog) {
                             Folder42ArchiveManager.removeChatFromArchive(did);
                         }
                         unknownMessages.remove((Integer) mid);
@@ -14945,8 +14946,10 @@ public class MessagesStorage extends BaseController {
                             data.reuse();
                         }
                         boolean encryptedDialog = DialogObject.isEncryptedDialog(did);
-                        if (!encryptedDialog && !deleteFiles && did != currentUser) {
-                            if (!archivedFolder42Channel && did != currentUser) {
+                        if (!encryptedDialog && did != currentUser) {
+                            // Capture a baseline before local file cleanup as well. This is
+                            // important for messages that disappear automatically after a TTL.
+                            if (trackedFolder42Dialog && !archivedFolder42Dialog) {
                                 String archiveTitle = "";
                                 int archiveChatType = 0;
                                 long senderId = 0;
@@ -14968,7 +14971,9 @@ public class MessagesStorage extends BaseController {
                                 }
                                 Folder42ArchiveManager.recordDelete(did, archiveTitle, archiveChatType, mid, System.currentTimeMillis());
                             }
-                            continue;
+                            if (!deleteFiles) {
+                                continue;
+                            }
                         }
                         if (message != null) {
                             if (deletedMessages != null) {

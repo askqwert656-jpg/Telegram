@@ -712,8 +712,10 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     holder.audioDuration.setText("0:00");
                     holder.audioSeek.setProgress(0);
                 }
+                boolean currentlyPlaying = isActiveAudio && audioPrepared && audioPlayer.isPlaying();
                 holder.audioPlayButton.setContentDescription(LocaleController.getString(
-                        "Folder42PlayAudio", R.string.Folder42PlayAudio));
+                        currentlyPlaying ? "Folder42PauseAudio" : "Folder42PlayAudio",
+                        currentlyPlaying ? R.string.Folder42PauseAudio : R.string.Folder42PlayAudio));
                 holder.audioPlayButton.setOnClickListener(v -> toggleArchivedAudio(mediaPath, holder));
                 holder.audioSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                     @Override
@@ -772,6 +774,14 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                         .setPositiveButton(LocaleController.getString("Folder42Delete", R.string.Folder42Delete), (dialog, which) -> deleteArchivedMessage(message)).show();
                 return true;
             });
+        }
+
+        @Override
+        public void onViewRecycled(MessageHolder holder) {
+            if (activeAudioHolder == holder) {
+                releaseAudioPlayer(false);
+            }
+            super.onViewRecycled(holder);
         }
 
         @Override
