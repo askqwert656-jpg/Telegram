@@ -36,6 +36,16 @@ public abstract class Folder42Database extends RoomDatabase {
 
     public abstract Folder42Dao folder42Dao();
 
+    /** Close the singleton before a verified Folder 42 database replacement. */
+    public static void closeInstance() {
+        synchronized (Folder42Database.class) {
+            if (INSTANCE != null) {
+                INSTANCE.close();
+                INSTANCE = null;
+            }
+        }
+    }
+
     public static Folder42Database getInstance(@NonNull Context context) {
         Folder42Database instance = INSTANCE;
         if (instance == null) {
