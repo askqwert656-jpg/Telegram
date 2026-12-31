@@ -312,6 +312,10 @@
     <string name="Folder42Sender">Відправник: </string>
     <string name="Folder42AttachmentSaved">Вкладення збережено окремо.</string>
     <string name="Folder42AttachmentNotDownloaded">Не вдалося завантажити вкладення під час створення копії.</string>
+    <string name="Folder42PreviewOnly">Мініатюру з Telegram збережено. Повного файла з таймером не було в локальному кеші.</string>
+    <string name="Folder42SaveAvailableCopyDescription">Зберегти доступні повідомлення до Папки № 42</string>
+    <string name="Folder42NoLocalMessages">Немає доступних на пристрої повідомлень для збереження.</string>
+    <string name="Folder42LocalCopySaved">До Папки № 42 збережено доступних повідомлень: %1$d.</string>
     <string name="Folder42PlayAudio">Відтворити аудіо</string>
     <string name="Folder42PauseAudio">Призупинити аудіо</string>
     <string name="Folder42AudioPreparing">Завантаження аудіо…</string>
