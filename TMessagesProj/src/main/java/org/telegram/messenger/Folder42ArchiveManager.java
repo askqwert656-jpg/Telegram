@@ -96,6 +96,23 @@ public final class Folder42ArchiveManager {
         return size;
     }
 
+    /**
+     * Runs a backup/restore operation after all queued archive writes and media copies
+     * have settled. This shares the archive's serial executor to avoid snapshotting
+     * half-written message rows or media files.
+     */
+    public static void runBackupOperation(Utilities.Callback<Boolean> operation) {
+        if (operation == null) return;
+        executor.execute(() -> {
+            boolean ready = awaitMediaTasks();
+            try {
+                operation.run(ready);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
     private static boolean awaitMediaTasks() {
         synchronized (mediaTaskLock) {
             while (activeMediaTasks > 0) {
