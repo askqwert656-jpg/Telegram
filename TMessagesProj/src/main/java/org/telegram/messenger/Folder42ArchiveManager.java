@@ -573,51 +573,68 @@ public final class Folder42ArchiveManager {
 
     public static void recordDeleteByMessageId(long messageId, long channelId, String chatTitle, int chatType) {
         if (messageId == 0 || ApplicationLoader.applicationContext == null) return;
+        // Resolve and mark the baseline in one serialized task. The previous implementation
+        // queued a second executor task from inside this one, making push-triggered deletion
+        // handling unnecessarily racy when Android had just started the process in background.
         executor.execute(() -> {
-            Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-            String chatId = null;
-            if (channelId != 0) {
-                chatId = String.valueOf(-channelId);
-                recordDelete(-channelId, chatTitle, chatType, messageId, System.currentTimeMillis());
-                return;
-            } else {
-                java.util.List<ArchivedMessageEntity> matches = db.folder42Dao().getMessagesByMessageId(messageId);
-                if (matches == null || matches.size() != 1) return;
-                chatId = matches.get(0).chatId;
+            try {
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                String chatId;
+                if (channelId != 0) {
+                    chatId = String.valueOf(-channelId);
+                } else {
+                    List<ArchivedMessageEntity> matches = db.folder42Dao().getMessagesByMessageId(messageId);
+                    if (matches == null || matches.size() != 1) return;
+                    chatId = matches.get(0).chatId;
+                }
+                ArchivedChatEntity chat = db.folder42Dao().getChat(chatId);
+                if (chat == null) return;
+                long dialogId = Long.parseLong(chatId);
+                String resolvedTitle = TextUtils.isEmpty(chatTitle) ? chat.title : chatTitle;
+                int resolvedType = chatType != 0 ? chatType : chat.chatType;
+                recordDeleteNow(db, dialogId, resolvedTitle, resolvedType, messageId,
+                        System.currentTimeMillis());
+            } catch (Throwable error) {
+                FileLog.e(error);
             }
-            com.example.tgarchive.database.ArchivedChatEntity chat = db.folder42Dao().getChat(chatId);
-            if (chat == null) return;
-            recordDelete(Long.parseLong(chatId), chat.title, chat.chatType, messageId, System.currentTimeMillis());
         });
     }
+
     public static void recordDelete(long dialogId, String chatTitle, int chatType,
                                     long messageId, long deletedAt) {
-        if (dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) {
+        if (dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) return;
+        executor.execute(() -> {
+            try {
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                recordDeleteNow(db, dialogId, chatTitle, chatType, messageId, deletedAt);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
+    private static void recordDeleteNow(Folder42Database db, long dialogId, String chatTitle,
+                                        int chatType, long messageId, long deletedAt) {
+        String chatId = String.valueOf(dialogId);
+        awaitPendingMedia(chatId, messageId);
+        cleanupExpiredMessagesNow(db);
+        ArchivedMessageEntity existing = db.folder42Dao().getMessage(chatId, messageId);
+        if (existing == null || existing.archiveType != 0 || existing.deletedAt != null ||
+                existing.senderId == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
             return;
         }
-        final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
-        executor.execute(() -> {
-            awaitPendingMedia(chatId, messageId);
-            Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-            cleanupExpiredMessagesNow(db);
-            ArchivedMessageEntity existing = db.folder42Dao().getMessage(chatId, messageId);
-            if (existing == null || existing.archiveType != 0 || existing.deletedAt != null ||
-                    existing.senderId == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
-                return;
-            }
-            ArchivedChatEntity archivedChat = db.folder42Dao().getChat(chatId);
-            String notificationTitle = TextUtils.isEmpty(chatTitle) && archivedChat != null ? archivedChat.title : safeTitle;
-            int resolvedChatType = archivedChat != null ? archivedChat.chatType : chatType;
-            long eventTime = deletedAt > 0 ? deletedAt : System.currentTimeMillis();
-            int updated = db.folder42Dao().markMessageDeleted(chatId, messageId, eventTime);
-            if (updated == 0) {
-                return;
-            }
-            db.folder42Dao().activateChat(chatId, notificationTitle, resolvedChatType, eventTime);
-            BackupAgent.requestBackup();
-            Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
-                    notificationTitle, true, dialogId, (int) messageId);
-        });
+        ArchivedChatEntity archivedChat = db.folder42Dao().getChat(chatId);
+        String notificationTitle = TextUtils.isEmpty(chatTitle) && archivedChat != null ? archivedChat.title : chatTitle;
+        if (TextUtils.isEmpty(notificationTitle)) {
+            notificationTitle = LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId);
+        }
+        int resolvedChatType = archivedChat != null ? archivedChat.chatType : chatType;
+        long eventTime = deletedAt > 0 ? deletedAt : System.currentTimeMillis();
+        int updated = db.folder42Dao().markMessageDeleted(chatId, messageId, eventTime);
+        if (updated == 0) return;
+        db.folder42Dao().activateChat(chatId, notificationTitle, resolvedChatType, eventTime);
+        BackupAgent.requestBackup();
+        Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
+                notificationTitle, true, dialogId, (int) messageId);
     }
 }
