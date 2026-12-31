@@ -80,6 +80,9 @@ public interface Folder42Dao {
     @Query("UPDATE folder42_messages SET deleted_at = :deletedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int markMessageDeleted(String chatId, long messageId, long deletedAt);
 
+    @Query("UPDATE folder42_messages SET deleted_at = :deletedAt, media_metadata = CASE WHEN media_metadata IS NOT NULL AND substr(media_metadata, 1, 4) != 'TTL:' THEN 'TTL:' || media_metadata ELSE media_metadata END WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
+    int markTimedMessageExpired(String chatId, long messageId, long deletedAt);
+
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE date < :cutoff)")
     int deleteEditsBefore(long cutoff);
 
