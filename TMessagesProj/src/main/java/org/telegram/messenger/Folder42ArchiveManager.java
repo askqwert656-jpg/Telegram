@@ -355,8 +355,10 @@ public final class Folder42ArchiveManager {
         CompletableFuture<String> future = pendingMedia.get(mediaTaskKey(chatId, messageId, 0));
         if (future == null) return;
         try {
-            // Media work runs on its own pool, so waiting here never blocks the UI or media worker.
-            future.get(55, TimeUnit.SECONDS);
+            // Media downloads may wait up to 90 seconds for Telegram's FileLoader.
+            // Wait slightly longer before committing the delete event so the saved copy can finish.
+            // This runs only on the archive executor, never on the UI or media worker.
+            future.get(100, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
