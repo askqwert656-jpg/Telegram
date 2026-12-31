@@ -1,6 +1,9 @@
 package org.telegram.ui;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.drawable.GradientDrawable;
 import android.Manifest;
@@ -58,6 +61,8 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
     private org.telegram.ui.ActionBar.ActionBarMenuItem retentionItem;
     private org.telegram.ui.ActionBar.ActionBarMenuItem storageItem;
     private boolean languageObserverAdded;
+    private static final int REQUEST_FOLDER42_BACKUP_CREATE = 42043;
+    private static final int REQUEST_FOLDER42_BACKUP_RESTORE = 42044;
 
     @Override
     public View createView(Context context) {
@@ -223,15 +228,92 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
                         AndroidUtilities.formatFileSize(mediaSize),
                         AndroidUtilities.formatFileSize(databaseSize),
                         AndroidUtilities.formatFileSize(totalSize));
+                String[] actions = new String[]{
+                        LocaleController.getString("Folder42BackupCreate", R.string.Folder42BackupCreate),
+                        LocaleController.getString("Folder42BackupRestore", R.string.Folder42BackupRestore),
+                        LocaleController.getString("Folder42ClearMediaCopies", R.string.Folder42ClearMediaCopies)
+                };
                 new AlertDialog.Builder(activity)
                         .setTitle(LocaleController.getString("Folder42StorageTitle", R.string.Folder42StorageTitle))
                         .setMessage(details)
-                        .setPositiveButton(LocaleController.getString("Folder42ClearMediaCopies", R.string.Folder42ClearMediaCopies),
-                                (dialog, which) -> confirmClearArchivedMedia(activity))
+                        .setItems(actions, (dialog, which) -> {
+                            if (which == 0) {
+                                createFolder42BackupDocument();
+                            } else if (which == 1) {
+                                confirmFolder42BackupRestore(activity);
+                            } else if (which == 2) {
+                                confirmClearArchivedMedia(activity);
+                            }
+                        })
                         .setNegativeButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
                         .show();
             });
         });
+    }
+
+    private void createFolder42BackupDocument() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "PotuzhnoGram_Folder42_Backup.zip");
+        startActivityForResult(intent, REQUEST_FOLDER42_BACKUP_CREATE);
+    }
+
+    private void confirmFolder42BackupRestore(Context context) {
+        new AlertDialog.Builder(context)
+                .setTitle(LocaleController.getString("Folder42BackupRestoreConfirmTitle", R.string.Folder42BackupRestoreConfirmTitle))
+                .setMessage(LocaleController.getString("Folder42BackupRestoreConfirmMessage", R.string.Folder42BackupRestoreConfirmMessage))
+                .setPositiveButton(LocaleController.getString("Folder42BackupRestore", R.string.Folder42BackupRestore),
+                        (dialog, which) -> {
+                            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("application/zip");
+                            startActivityForResult(intent, REQUEST_FOLDER42_BACKUP_RESTORE);
+                        })
+                .setNegativeButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
+                .show();
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        super.onActivityResultFragment(requestCode, resultCode, data);
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        final Uri uri = data.getData();
+        final Context context = getParentActivity();
+        if (context == null) return;
+
+        if (requestCode == REQUEST_FOLDER42_BACKUP_CREATE) {
+            Toast.makeText(context,
+                    LocaleController.getString("Folder42BackupWorking", R.string.Folder42BackupWorking),
+                    Toast.LENGTH_SHORT).show();
+            Folder42BackupManager.exportArchive(context, uri, success -> {
+                Context current = getParentActivity();
+                if (current != null) {
+                    Toast.makeText(current, LocaleController.getString(
+                            success ? "Folder42BackupSuccess" : "Folder42BackupFailed",
+                            success ? R.string.Folder42BackupSuccess : R.string.Folder42BackupFailed),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        } else if (requestCode == REQUEST_FOLDER42_BACKUP_RESTORE) {
+            Toast.makeText(context,
+                    LocaleController.getString("Folder42BackupWorking", R.string.Folder42BackupWorking),
+                    Toast.LENGTH_SHORT).show();
+            Folder42BackupManager.restoreArchive(context, uri, success -> {
+                Context current = getParentActivity();
+                if (current != null) {
+                    Toast.makeText(current, LocaleController.getString(
+                            success ? "Folder42BackupSuccess" : "Folder42BackupFailed",
+                            success ? R.string.Folder42BackupSuccess : R.string.Folder42BackupFailed),
+                            Toast.LENGTH_LONG).show();
+                }
+                if (success) {
+                    loadChats();
+                }
+            });
+        }
     }
 
     private void confirmClearArchivedMedia(Context context) {
