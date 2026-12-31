@@ -349,7 +349,11 @@ public final class Folder42ArchiveManager {
                             : DialogObject.getPeerDialogId(message.from_id));
                     String body = message.message == null ? "" : message.message;
                     String mediaType = media == null ? null : media.getClass().getSimpleName();
-                    String initialMediaMetadata = mediaType == null ? null : "TTL:" + mediaType + "|not_downloaded";
+                    // Keep a timed-message marker even when the expiring message has
+                    // text only, so Folder 42 can distinguish it from a normal deletion.
+                    String initialMediaMetadata = mediaType == null
+                            ? "TTL:Text"
+                            : "TTL:" + mediaType + "|not_downloaded";
                     if (TextUtils.isEmpty(body) && mediaType != null) {
                         body = LocaleController.getString("Folder42AttachmentPrefix", R.string.Folder42AttachmentPrefix) + mediaType;
                     }
