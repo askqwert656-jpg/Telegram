@@ -4,6 +4,7 @@ import android.text.TextUtils;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
+import org.telegram.messenger.secretmedia.EncryptedFileInputStream;
 
 import com.example.tgarchive.database.ArchivedChatEntity;
 import com.example.tgarchive.database.ArchivedMessageEntity;
@@ -592,9 +593,61 @@ public final class Folder42ArchiveManager {
             }
         }
 
-        // Timed media in secret chats is not fetched in the background. Telegram's
-        // already-decrypted cached file or embedded thumbnail may be copied, but
-        // Folder 42 must not open or force-download disappearing media itself.
+        File root = new File(ApplicationLoader.applicationContext.getFilesDir(), "folder42_media/" + dialogId);
+        if (!root.exists() && !root.mkdirs()) {
+            return mediaType + "|not_saved";
+        }
+        String scope = archiveType == 1 ? "full_" : "event_";
+        String sourceName = source == null ? "" : source.getName();
+        if (TextUtils.isEmpty(sourceName)) {
+            sourceName = message.id + "_media";
+        }
+        File destination = new File(root, message.id + "_" + scope + sourceName);
+        boolean sourceIsArchivedCopy = false;
+
+        // AyuGram also checks its encrypted local cache. Telegram can keep a TTL
+        // attachment in cache as <name>.enc with a matching .key file; copying that
+        // byte stream directly would produce an unusable picture/video.
+        if ((source == null || !source.isFile() || source.length() <= 0) &&
+                !TextUtils.isEmpty(sourceName) && destination.isFile() && destination.length() > 0) {
+            source = destination;
+            sourceIsArchivedCopy = true;
+        }
+        if ((source == null || !source.isFile() || source.length() <= 0) &&
+                !TextUtils.isEmpty(sourceName)) {
+            File encryptedCache = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE),
+                    sourceName + ".enc");
+            File keyFile = new File(FileLoader.getInternalCacheDir(),
+                    encryptedCache.getName() + ".key");
+            if (encryptedCache.isFile() && encryptedCache.length() > 0 &&
+                    keyFile.isFile() && keyFile.length() > 0) {
+                File temp = new File(root, destination.getName() + ".decrypt.tmp");
+                try (EncryptedFileInputStream input = new EncryptedFileInputStream(encryptedCache, keyFile);
+                     FileOutputStream output = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int read;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
+                    }
+                    output.getFD().sync();
+                    if (destination.exists() && !destination.delete()) {
+                        temp.delete();
+                    } else if (temp.renameTo(destination)) {
+                        source = destination;
+                        sourceIsArchivedCopy = true;
+                    } else {
+                        temp.delete();
+                    }
+                } catch (Exception error) {
+                    FileLog.e(error);
+                    if (temp.exists()) temp.delete();
+                }
+            }
+        }
+
+        // If the original cached file is not present yet, ask Telegram's FileLoader
+        // to cache it before TTL cleanup. Secret-chat TTL files are only copied when
+        // already available and naturally decrypted by Telegram.
         if ((source == null || !source.isFile() || source.length() <= 0) &&
                 canDownload && !secretTimedMedia) {
             try {
@@ -610,14 +663,41 @@ public final class Folder42ArchiveManager {
                 }
                 long deadline = System.currentTimeMillis() + 90000;
                 while (System.currentTimeMillis() < deadline) {
-                    if (Thread.currentThread().isInterrupted()) {
-                        break;
-                    }
+                    if (Thread.currentThread().isInterrupted()) break;
                     source = FileLoader.getInstance(account).getPathToMessage(message, false);
-                    if (source != null && source.isFile() && source.length() > 0) {
-                        break;
-                    }
+                    if (source != null && source.isFile() && source.length() > 0) break;
                     Thread.sleep(300);
+                }
+                if ((source == null || !source.isFile() || source.length() <= 0) &&
+                        !TextUtils.isEmpty(sourceName)) {
+                    File encryptedCache = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE),
+                            sourceName + ".enc");
+                    File keyFile = new File(FileLoader.getInternalCacheDir(),
+                            encryptedCache.getName() + ".key");
+                    if (encryptedCache.isFile() && encryptedCache.length() > 0 &&
+                            keyFile.isFile() && keyFile.length() > 0) {
+                        File temp = new File(root, destination.getName() + ".decrypt.tmp");
+                        try (EncryptedFileInputStream input = new EncryptedFileInputStream(encryptedCache, keyFile);
+                             FileOutputStream output = new FileOutputStream(temp)) {
+                            byte[] buffer = new byte[64 * 1024];
+                            int read;
+                            while ((read = input.read(buffer)) != -1) {
+                                output.write(buffer, 0, read);
+                            }
+                            output.getFD().sync();
+                            if (destination.exists() && !destination.delete()) {
+                                temp.delete();
+                            } else if (temp.renameTo(destination)) {
+                                source = destination;
+                                sourceIsArchivedCopy = true;
+                            } else {
+                                temp.delete();
+                            }
+                        } catch (Exception error) {
+                            FileLog.e(error);
+                            if (temp.exists()) temp.delete();
+                        }
+                    }
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -626,46 +706,41 @@ public final class Folder42ArchiveManager {
             }
         }
 
-        String thumbnailPath = archiveMessageThumbnail(dialogId, message, archiveType, source);
+        String thumbnailPath = archiveMessageThumbnail(dialogId, message, archiveType,
+                source != null && source.isFile() ? source : null);
         if (source == null || !source.isFile() || source.length() <= 0) {
             return mediaType + "|not_downloaded|" + (thumbnailPath == null ? "" : thumbnailPath);
         }
-
-        File temp = null;
-        try {
-            File root = new File(ApplicationLoader.applicationContext.getFilesDir(), "folder42_media/" + dialogId);
-            if (!root.exists() && !root.mkdirs()) {
+        if (!sourceIsArchivedCopy) {
+            File temp = new File(root, destination.getName() + ".tmp");
+            try {
+                if (!destination.isFile() || destination.length() != source.length()) {
+                    try (FileInputStream input = new FileInputStream(source);
+                         FileOutputStream output = new FileOutputStream(temp)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, read);
+                        }
+                        output.getFD().sync();
+                    }
+                    if (destination.exists() && !destination.delete()) {
+                        temp.delete();
+                        return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
+                    }
+                    if (!temp.renameTo(destination)) {
+                        temp.delete();
+                        return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+                if (temp.exists()) temp.delete();
                 return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
             }
-            String scope = archiveType == 1 ? "full_" : "event_";
-            File destination = new File(root, message.id + "_" + scope + source.getName());
-            if (!destination.isFile() || destination.length() != source.length()) {
-                temp = new File(root, destination.getName() + ".tmp");
-                try (FileInputStream input = new FileInputStream(source);
-                     FileOutputStream output = new FileOutputStream(temp)) {
-                    byte[] buffer = new byte[64 * 1024];
-                    int read;
-                    while ((read = input.read(buffer)) != -1) {
-                        output.write(buffer, 0, read);
-                    }
-                    output.getFD().sync();
-                }
-                if (destination.exists() && !destination.delete()) {
-                    temp.delete();
-                    return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
-                }
-                if (!temp.renameTo(destination)) {
-                    temp.delete();
-                    return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
-                }
-            }
-            return mediaType + "|" + destination.getAbsolutePath() + "|" +
-                    (thumbnailPath == null ? "" : thumbnailPath);
-        } catch (Exception e) {
-            FileLog.e(e);
-            if (temp != null && temp.exists()) temp.delete();
-            return mediaType + "|not_saved|" + (thumbnailPath == null ? "" : thumbnailPath);
         }
+        return mediaType + "|" + destination.getAbsolutePath() + "|" +
+                (thumbnailPath == null ? "" : thumbnailPath);
     }
 
     private static String archiveMessageThumbnail(long dialogId, TLRPC.Message message,
