@@ -12131,9 +12131,11 @@ public class MessagesStorage extends BaseController {
             if (message == null || message.id == 0 || (message.id < 0 && !DialogObject.isEncryptedDialog(MessageObject.getDialogId(message)))) continue;
             long dialogId = MessageObject.getDialogId(message);
             if (dialogId == 0) continue;
-            // putMessagesInternal also receives public-chat search results and previews.
-            // Only archive baselines for dialogs that exist in the real dialog list.
-            if (!isFolder42DialogTracked(dialogId)) continue;
+            // Secret chats are real local dialogs but their history is device-only.
+            // Include them even if their dialog row is not yet visible to the regular list.
+            // Other dialogs still require a tracked entry to avoid saving search previews.
+            boolean secretDialog = DialogObject.isEncryptedDialog(dialogId);
+            if (!isFolder42DialogTracked(dialogId) && !secretDialog) continue;
             Boolean archived = archivedDialogCache.get(dialogId);
             if (archived == null) {
                 archived = isFolder42DialogInStandardArchive(dialogId);
@@ -12148,13 +12150,12 @@ public class MessagesStorage extends BaseController {
                     : (dialogId > 0 ? dialogId : 0));
             String title = "";
             int chatType = 0;
-            if (DialogObject.isEncryptedDialog(dialogId)) {
+            if (secretDialog) {
                 TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(
                         DialogObject.getEncryptedChatId(dialogId));
-                if (encryptedChat != null) {
-                    TLRPC.User user = getMessagesController().getUser(encryptedChat.user_id);
-                    if (user != null) title = UserObject.getUserName(user);
-                }
+                if (encryptedChat == null) continue;
+                TLRPC.User user = getMessagesController().getUser(encryptedChat.user_id);
+                if (user != null) title = UserObject.getUserName(user);
                 chatType = 3;
             } else if (dialogId > 0) {
                 TLRPC.User user = getMessagesController().getUser(dialogId);
@@ -14921,7 +14922,7 @@ public class MessagesStorage extends BaseController {
                         long did = cursor.longValue(0);
                         int mid = cursor.intValue(5);
                         boolean encryptedDialog = DialogObject.isEncryptedDialog(did);
-                        boolean trackedFolder42Dialog = isFolder42DialogTracked(did);
+                        boolean trackedFolder42Dialog = isFolder42DialogTracked(did) || DialogObject.isEncryptedDialog(did);
                         boolean archivedFolder42Dialog = isFolder42DialogInStandardArchive(did);
                         if (archivedFolder42Dialog) {
                             Folder42ArchiveManager.removeChatFromArchive(did);
