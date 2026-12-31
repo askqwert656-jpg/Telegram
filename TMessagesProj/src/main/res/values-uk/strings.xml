@@ -310,6 +310,10 @@
     <string name="Folder42Sender">Відправник: </string>
     <string name="Folder42AttachmentSaved">Вкладення збережено окремо.</string>
     <string name="Folder42AttachmentNotDownloaded">Не вдалося завантажити вкладення під час створення копії.</string>
+    <string name="Folder42PlayAudio">Відтворити аудіо</string>
+    <string name="Folder42PauseAudio">Призупинити аудіо</string>
+    <string name="Folder42AudioPreparing">Завантаження аудіо…</string>
+    <string name="Folder42AudioError">Не вдалося відтворити це аудіо.</string>
     <string name="Folder42NotificationEnabled">Сповіщення Папки № 42 увімкнено</string>
     <string name="Folder42NotificationDisabled">Сповіщення Папки № 42 вимкнено</string>
     <string name="Folder42Description">42 причини не довіряти кнопці «Видалити».</string>

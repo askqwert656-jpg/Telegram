@@ -297,6 +297,10 @@
     <string name="Folder42Sender">Отправитель: </string>
     <string name="Folder42AttachmentSaved">Вложение сохранено отдельно.</string>
     <string name="Folder42AttachmentNotDownloaded">Вложение не удалось загрузить при создании копии.</string>
+    <string name="Folder42PlayAudio">Воспроизвести аудио</string>
+    <string name="Folder42PauseAudio">Приостановить аудио</string>
+    <string name="Folder42AudioPreparing">Загрузка аудио…</string>
+    <string name="Folder42AudioError">Не удалось воспроизвести это аудио.</string>
     <string name="Folder42NotificationEnabled">Уведомления Папки № 42 включены</string>
     <string name="Folder42NotificationDisabled">Уведомления Папки № 42 отключены</string>
     <string name="Folder42Description">42 причины не доверять кнопке «Удалить».</string>

@@ -11713,6 +11713,10 @@
     <string name="Folder42Sender">Sender: </string>
     <string name="Folder42AttachmentSaved">Attachment saved separately.</string>
     <string name="Folder42AttachmentNotDownloaded">The attachment could not be downloaded when the copy was created.</string>
+    <string name="Folder42PlayAudio">Play audio</string>
+    <string name="Folder42PauseAudio">Pause audio</string>
+    <string name="Folder42AudioPreparing">Loading audio…</string>
+    <string name="Folder42AudioError">Could not play this audio file.</string>
     <string name="Folder42NotificationEnabled">Folder 42 notifications enabled</string>
     <string name="Folder42NotificationDisabled">Folder 42 notifications disabled</string>
     <string name="Folder42Description">42 reasons not to trust the Delete button.</string>

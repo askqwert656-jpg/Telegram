@@ -4,10 +4,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.webkit.MimeTypeMap;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaPlayer;
+import android.media.AudioManager;
 import android.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
@@ -15,6 +19,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ImageView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -28,6 +33,7 @@ import com.example.tgarchive.database.MessageEditEntity;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Folder42ArchiveManager;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -62,6 +68,28 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     private TextView profileButton;
     private boolean showingFullCopy;
     private boolean languageObserverAdded;
+    private MediaPlayer audioPlayer;
+    private String activeAudioPath;
+    private MessageHolder activeAudioHolder;
+    private boolean audioPrepared;
+    private final Handler audioHandler = new Handler(Looper.getMainLooper());
+    private final Runnable audioProgressUpdater = new Runnable() {
+        @Override
+        public void run() {
+            if (audioPlayer == null || !audioPrepared || activeAudioHolder == null) return;
+            try {
+                int duration = Math.max(1, audioPlayer.getDuration());
+                int position = Math.max(0, audioPlayer.getCurrentPosition());
+                activeAudioHolder.audioSeek.setProgress((int) (position * 1000L / duration));
+                activeAudioHolder.audioDuration.setText(formatAudioTime(position) + " / " + formatAudioTime(duration));
+                if (audioPlayer.isPlaying()) {
+                    audioHandler.postDelayed(this, 250);
+                }
+            } catch (Exception error) {
+                audioHandler.removeCallbacks(this);
+            }
+        }
+    };
 
     public Folder42ChatActivity(String chatId, String chatTitle) {
         this(chatId, chatTitle, 0);
@@ -233,6 +261,141 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         }
     }
 
+    private boolean isAudioMedia(String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(java.util.Locale.US);
+        return lower.endsWith(".ogg") || lower.endsWith(".oga") || lower.endsWith(".opus") ||
+                lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".aac") ||
+                lower.endsWith(".wav") || lower.endsWith(".amr") || lower.endsWith(".3gp") ||
+                lower.endsWith(".flac");
+    }
+
+    private String formatAudioTime(int milliseconds) {
+        return android.text.format.DateUtils.formatElapsedTime(Math.max(0, milliseconds) / 1000L);
+    }
+
+    private void releaseAudioPlayer(boolean resetUi) {
+        audioHandler.removeCallbacks(audioProgressUpdater);
+        MediaPlayer oldPlayer = audioPlayer;
+        MessageHolder oldHolder = activeAudioHolder;
+        audioPlayer = null;
+        activeAudioPath = null;
+        activeAudioHolder = null;
+        audioPrepared = false;
+        if (oldPlayer != null) {
+            try {
+                oldPlayer.setOnPreparedListener(null);
+                oldPlayer.setOnCompletionListener(null);
+                oldPlayer.setOnErrorListener(null);
+                oldPlayer.reset();
+                oldPlayer.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (resetUi && oldHolder != null) {
+            oldHolder.audioPlayButton.setText("▶");
+            oldHolder.audioPlayButton.setContentDescription(
+                    LocaleController.getString("Folder42PlayAudio", R.string.Folder42PlayAudio));
+            oldHolder.audioSeek.setProgress(0);
+            oldHolder.audioDuration.setText("0:00");
+        }
+    }
+
+    private void toggleArchivedAudio(String path, MessageHolder holder) {
+        if (path == null || holder == null) return;
+        if (path.equals(activeAudioPath) && audioPlayer != null) {
+            if (!audioPrepared) return;
+            try {
+                if (audioPlayer.isPlaying()) {
+                    audioPlayer.pause();
+                    audioHandler.removeCallbacks(audioProgressUpdater);
+                    holder.audioPlayButton.setText("▶");
+                    holder.audioPlayButton.setContentDescription(
+                            LocaleController.getString("Folder42PlayAudio", R.string.Folder42PlayAudio));
+                } else {
+                    audioPlayer.start();
+                    audioHandler.post(audioProgressUpdater);
+                    holder.audioPlayButton.setText("Ⅱ");
+                    holder.audioPlayButton.setContentDescription(
+                            LocaleController.getString("Folder42PauseAudio", R.string.Folder42PauseAudio));
+                }
+            } catch (Exception error) {
+                FileLog.e(error);
+                releaseAudioPlayer(true);
+            }
+            return;
+        }
+
+        releaseAudioPlayer(true);
+        activeAudioPath = path;
+        activeAudioHolder = holder;
+        holder.audioPlayButton.setText("…");
+        holder.audioSeek.setProgress(0);
+        holder.audioDuration.setText(LocaleController.getString(
+                "Folder42AudioPreparing", R.string.Folder42AudioPreparing));
+
+        MediaPlayer player = new MediaPlayer();
+        audioPlayer = player;
+        try {
+            player.setAudioStreamType(AudioManager.STREAM_MUSIC);
+            player.setDataSource(path);
+            player.setOnPreparedListener(prepared -> {
+                if (audioPlayer != prepared) {
+                    prepared.release();
+                    return;
+                }
+                audioPrepared = true;
+                try {
+                    holder.audioDuration.setText("0:00 / " + formatAudioTime(prepared.getDuration()));
+                    holder.audioPlayButton.setText("Ⅱ");
+                    holder.audioPlayButton.setContentDescription(
+                            LocaleController.getString("Folder42PauseAudio", R.string.Folder42PauseAudio));
+                    prepared.start();
+                    audioHandler.post(audioProgressUpdater);
+                } catch (Exception error) {
+                    FileLog.e(error);
+                    releaseAudioPlayer(true);
+                }
+            });
+            player.setOnCompletionListener(completed -> {
+                if (audioPlayer != completed) return;
+                try {
+                    completed.seekTo(0);
+                } catch (Exception ignored) {
+                }
+                audioHandler.removeCallbacks(audioProgressUpdater);
+                holder.audioSeek.setProgress(0);
+                holder.audioDuration.setText("0:00 / " + formatAudioTime(completed.getDuration()));
+                holder.audioPlayButton.setText("▶");
+                holder.audioPlayButton.setContentDescription(
+                        LocaleController.getString("Folder42PlayAudio", R.string.Folder42PlayAudio));
+            });
+            player.setOnErrorListener((failed, what, extra) -> {
+                if (audioPlayer == failed) {
+                    FileLog.e("Folder 42 audio playback error: " + what + "/" + extra);
+                    releaseAudioPlayer(true);
+                    Context context = getParentActivity();
+                    if (context != null) {
+                        android.widget.Toast.makeText(context,
+                                LocaleController.getString("Folder42AudioError", R.string.Folder42AudioError),
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }
+                return true;
+            });
+            player.prepareAsync();
+        } catch (Exception error) {
+            FileLog.e(error);
+            releaseAudioPlayer(true);
+            Context context = getParentActivity();
+            if (context != null) {
+                android.widget.Toast.makeText(context,
+                        LocaleController.getString("Folder42AudioError", R.string.Folder42AudioError),
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private void openArchivedMedia(Context context, String path) {
         try {
             File file = new File(path);
@@ -376,12 +539,33 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        if (audioPlayer != null && audioPrepared) {
+            try {
+                if (audioPlayer.isPlaying()) {
+                    audioPlayer.pause();
+                    audioHandler.removeCallbacks(audioProgressUpdater);
+                    if (activeAudioHolder != null) {
+                        activeAudioHolder.audioPlayButton.setText("▶");
+                        activeAudioHolder.audioPlayButton.setContentDescription(
+                                LocaleController.getString("Folder42PlayAudio", R.string.Folder42PlayAudio));
+                    }
+                }
+            } catch (Exception error) {
+                FileLog.e(error);
+            }
+        }
+    }
+
+    @Override
     public void onFragmentDestroy() {
         if (languageObserverAdded) {
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reloadInterface);
             languageObserverAdded = false;
         }
         super.onFragmentDestroy();
+        releaseAudioPlayer(false);
         databaseExecutor.shutdown();
         adapter = null;
     }
@@ -422,6 +606,40 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             previewParams.bottomMargin = AndroidUtilities.dp(4);
             bubble.addView(preview, previewParams);
 
+            LinearLayout audioControls = new LinearLayout(parent.getContext());
+            audioControls.setOrientation(LinearLayout.HORIZONTAL);
+            audioControls.setGravity(Gravity.CENTER_VERTICAL);
+            audioControls.setVisibility(View.GONE);
+            LinearLayout.LayoutParams audioControlsParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(42));
+            audioControlsParams.topMargin = AndroidUtilities.dp(4);
+            bubble.addView(audioControls, audioControlsParams);
+
+            TextView audioPlayButton = new TextView(parent.getContext());
+            audioPlayButton.setText("▶");
+            audioPlayButton.setTextSize(19);
+            audioPlayButton.setGravity(Gravity.CENTER);
+            audioPlayButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+            audioPlayButton.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)));
+            audioControls.addView(audioPlayButton,
+                    new LinearLayout.LayoutParams(AndroidUtilities.dp(40), AndroidUtilities.dp(40)));
+
+            SeekBar audioSeek = new SeekBar(parent.getContext());
+            audioSeek.setMax(1000);
+            LinearLayout.LayoutParams audioSeekParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            audioSeekParams.leftMargin = AndroidUtilities.dp(5);
+            audioSeekParams.rightMargin = AndroidUtilities.dp(5);
+            audioControls.addView(audioSeek, audioSeekParams);
+
+            TextView audioDuration = new TextView(parent.getContext());
+            audioDuration.setText("0:00");
+            audioDuration.setTextSize(11);
+            audioDuration.setSingleLine(true);
+            audioDuration.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+            audioControls.addView(audioDuration,
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             TextView media = new TextView(parent.getContext());
             media.setTextSize(13);
             media.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
@@ -438,7 +656,8 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             bubble.addView(meta, metaParams);
 
             row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new MessageHolder(row, bubble, body, preview, media, meta);
+            return new MessageHolder(row, bubble, body, preview, audioControls,
+                    audioPlayButton, audioSeek, audioDuration, media, meta);
         }
 
         @Override
@@ -475,18 +694,65 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             } else {
                 holder.preview.setVisibility(View.GONE);
             }
-            if (mediaPath != null) {
-                holder.media.setText(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment));
-                holder.media.setVisibility(View.VISIBLE);
-                holder.media.setOnClickListener(v -> openArchivedMedia(getParentActivity(), mediaPath));
-            } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
-                holder.media.setText(LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded));
-                holder.media.setVisibility(View.VISIBLE);
-                holder.media.setOnClickListener(null);
-            } else {
-                holder.media.setText("");
+            boolean audioMedia = mediaPath != null && isAudioMedia(mediaPath);
+            holder.audioControls.setVisibility(audioMedia ? View.VISIBLE : View.GONE);
+            holder.media.setOnClickListener(null);
+            if (audioMedia) {
+                boolean isActiveAudio = mediaPath.equals(activeAudioPath) && audioPlayer != null;
+                if (isActiveAudio) {
+                    holder.audioPlayButton.setText(audioPrepared && audioPlayer.isPlaying() ? "Ⅱ" :
+                            (audioPrepared ? "▶" : "…"));
+                    holder.audioDuration.setText(audioPrepared
+                            ? formatAudioTime(audioPlayer.getCurrentPosition()) + " / " + formatAudioTime(audioPlayer.getDuration())
+                            : LocaleController.getString("Folder42AudioPreparing", R.string.Folder42AudioPreparing));
+                    holder.audioSeek.setProgress(audioPrepared && audioPlayer.getDuration() > 0
+                            ? (int) (audioPlayer.getCurrentPosition() * 1000L / audioPlayer.getDuration()) : 0);
+                } else {
+                    holder.audioPlayButton.setText("▶");
+                    holder.audioDuration.setText("0:00");
+                    holder.audioSeek.setProgress(0);
+                }
+                holder.audioPlayButton.setContentDescription(LocaleController.getString(
+                        "Folder42PlayAudio", R.string.Folder42PlayAudio));
+                holder.audioPlayButton.setOnClickListener(v -> toggleArchivedAudio(mediaPath, holder));
+                holder.audioSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    @Override
+                    public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                    }
+
+                    @Override
+                    public void onStartTrackingTouch(SeekBar seekBar) {
+                    }
+
+                    @Override
+                    public void onStopTrackingTouch(SeekBar seekBar) {
+                        if (mediaPath.equals(activeAudioPath) && audioPlayer != null && audioPrepared) {
+                            try {
+                                int duration = audioPlayer.getDuration();
+                                audioPlayer.seekTo((int) (duration * (seekBar.getProgress() / 1000.0f)));
+                            } catch (Exception error) {
+                                FileLog.e(error);
+                            }
+                        }
+                    }
+                });
                 holder.media.setVisibility(View.GONE);
-                holder.media.setOnClickListener(null);
+                holder.media.setText("");
+            } else {
+                holder.audioPlayButton.setOnClickListener(null);
+                holder.audioSeek.setOnSeekBarChangeListener(null);
+                holder.audioControls.setVisibility(View.GONE);
+                if (mediaPath != null) {
+                    holder.media.setText(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment));
+                    holder.media.setVisibility(View.VISIBLE);
+                    holder.media.setOnClickListener(v -> openArchivedMedia(getParentActivity(), mediaPath));
+                } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
+                    holder.media.setText(LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded));
+                    holder.media.setVisibility(View.VISIBLE);
+                } else {
+                    holder.media.setText("");
+                    holder.media.setVisibility(View.GONE);
+                }
             }
             String date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(message.date * 1000L));
             String state;
@@ -538,14 +804,24 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         final LinearLayout bubble;
         final TextView body;
         final ImageView preview;
+        final LinearLayout audioControls;
+        final TextView audioPlayButton;
+        final SeekBar audioSeek;
+        final TextView audioDuration;
         final TextView media;
         final TextView meta;
-        MessageHolder(View itemView, LinearLayout bubble, TextView body, ImageView preview, TextView media, TextView meta) {
+        MessageHolder(View itemView, LinearLayout bubble, TextView body, ImageView preview,
+                      LinearLayout audioControls, TextView audioPlayButton, SeekBar audioSeek,
+                      TextView audioDuration, TextView media, TextView meta) {
             super(itemView);
             this.row = (LinearLayout) itemView;
             this.bubble = bubble;
             this.body = body;
             this.preview = preview;
+            this.audioControls = audioControls;
+            this.audioPlayButton = audioPlayButton;
+            this.audioSeek = audioSeek;
+            this.audioDuration = audioDuration;
             this.media = media;
             this.meta = meta;
         }
