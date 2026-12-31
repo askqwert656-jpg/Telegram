@@ -567,7 +567,18 @@ public final class Folder42ArchiveManager {
         if (timedMessage) {
             mediaType = "TTL:" + mediaType;
         }
-        File source = FileLoader.getInstance(account).getPathToMessage(message, timedMessage, false);
+        // Match AyuGram's resolution order: outgoing media can still exist at
+        // the message's attachPath before FileLoader has moved it into its cache.
+        File source = null;
+        if (!TextUtils.isEmpty(message.attachPath)) {
+            File attachPath = new File(message.attachPath);
+            if (attachPath.isFile() && attachPath.length() > 0) {
+                source = attachPath;
+            }
+        }
+        if (source == null) {
+            source = FileLoader.getInstance(account).getPathToMessage(message, timedMessage, false);
+        }
 
         int cacheType = timedMessage ? 1 : 0;
         boolean secretTimedMedia = DialogObject.isEncryptedDialog(dialogId) &&
