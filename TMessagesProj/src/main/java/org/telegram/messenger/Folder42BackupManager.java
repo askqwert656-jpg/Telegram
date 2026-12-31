@@ -346,7 +346,13 @@ public final class Folder42BackupManager {
             throws Exception {
         byte[] header = new byte[16];
         try (InputStream input = new FileInputStream(databaseFile)) {
-            if (input.read(header) != header.length ||
+            int offset = 0;
+            while (offset < header.length) {
+                int read = input.read(header, offset, header.length - offset);
+                if (read < 0) break;
+                offset += read;
+            }
+            if (offset != header.length ||
                     !"SQLite format 3".equals(new String(header, 0, 15, "US-ASCII")) ||
                     header[15] != 0) {
                 throw new IOException("Backup database is invalid");
@@ -466,6 +472,8 @@ public final class Folder42BackupManager {
             }
             if (newDatabaseInstalled) {
                 deleteIfExists(currentDatabase);
+                deleteIfExists(new File(currentDatabase.getAbsolutePath() + "-wal"));
+                deleteIfExists(new File(currentDatabase.getAbsolutePath() + "-shm"));
             }
 
             File oldDatabase = new File(previousDatabaseDirectory, DATABASE_NAME);
