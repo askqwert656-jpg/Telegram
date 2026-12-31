@@ -19655,7 +19655,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (archivedFolder42Dialog) {
                     Folder42ArchiveManager.removeChatFromArchive(message.dialog_id);
                 } else if (trackedFolder42Dialog) {
-                    Folder42ArchiveManager.recordEdit(message.dialog_id, archiveTitle, archiveChatType,
+                    Folder42ArchiveManager.recordEditForAccount(currentAccount, message.dialog_id, archiveTitle, archiveChatType,
                             message.id, message.message, message.date * 1000L, System.currentTimeMillis());
                 }
 

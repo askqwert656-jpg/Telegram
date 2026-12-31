@@ -57,9 +57,10 @@ Prefer removing navigation and UI entry points first. Delete implementation clas
 ## Agreed follow-up requirements (2026-12-02)
 
 ### Folder 42 corrections
-- Never save the current user's own outgoing messages in Folder 42, including when a full conversation copy is requested. Remove previously stored own-message rows from both event records and full-copy records.
-- Completely exclude broadcast channels located in Telegram's standard Archive (dialog folder_id = 1) from Folder 42 ingestion, deletion-event handling, and manual history-copy selection.
-- Remove existing Folder 42 records and media belonging to channels currently in the standard Archive.
+- Automatic Folder 42 capture must never save the current user's own outgoing messages or their edit/delete events.
+- Manual full-conversation copies must include both incoming and outgoing messages, including the current user's own messages, with correct sender attribution and left/right alignment. Keep automatic event capture and manual full-copy behavior separate; self-message cleanup must not remove manual full-copy rows.
+- Completely exclude all dialogs (private chats, groups, and broadcast channels) located in Telegram's standard Archive (dialog folder_id = 1) from Folder 42 ingestion, deletion-event handling, and manual history-copy selection.
+- Remove existing Folder 42 records and media belonging to every dialog currently in the standard Archive. Never modify or delete the original Telegram Archive entries.
 - Preserve normal Telegram Archive behavior and continue to archive eligible non-archived conversations according to existing Folder 42 rules.
 
 ### Wordmark and voice transcription
@@ -106,3 +107,16 @@ Prefer removing navigation and UI entry points first. Delete implementation clas
 - The custom main-screen artwork/header exists in source. Final sharpness, layout on different resolutions, splash duration, and light/dark visual checks still require device verification.
 - Stars/Gifts preservation, removal of unwanted paid/Business/Wallet/ad UI, core messaging regressions, search, contacts, calls, background delivery, and localization require a final regression audit.
 - Private Shield remains a separately scoped future project: protocol selection, threat model, independent security review, key lifecycle, multi-device design, and implementation are not complete.
+
+
+## AyuGram-inspired quality backlog (2026-12-31)
+
+Use AyuGram as a feature benchmark, not as code to copy blindly. Prioritize user-controlled, local and reversible improvements:
+
+- Search Folder 42's saved deleted/edited messages and full-history copies, with results that open the exact archived record.
+- Per-chat exceptions for automatic Folder 42 capture, with a clear distinction between stopping future capture and deleting already saved history.
+- Surface saved deleted photos, videos and files from the chat profile without changing the original chat.
+- Add optional local tags/filters for Folder 42 to help organize large histories.
+- Improve database import/export, storage visibility and recovery messaging through real-device tests.
+
+Do not spoof Premium, bypass Telegram server checks, or silently change account/session behavior. Treat ghost mode and other behavior that suppresses Telegram protocol updates as a separate security and compatibility review because AyuGram's own documentation identifies some of these features as developer-ToS-breaking. Do not add third-party plugin execution until a sandbox, permission model and update trust chain are designed and reviewed.

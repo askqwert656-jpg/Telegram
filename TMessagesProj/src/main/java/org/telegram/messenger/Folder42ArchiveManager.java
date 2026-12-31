@@ -190,10 +190,19 @@ public final class Folder42ArchiveManager {
     }
 
     private static void cleanupExpiredMessagesNow(Folder42Database db) {
-        long ownUserId = UserConfig.getInstance(UserConfig.selectedAccount).clientUserId;
+        // Folder 42 is shared by the app installation, so clean automatic self-authored
+        // event rows for every configured account rather than only the selected one.
+        ArrayList<Long> ownUserIds = new ArrayList<>();
         ArrayList<String> staleMedia = new ArrayList<>();
-        List<String> ownMedia = db.folder42Dao().getMediaMetadataFromSender(ownUserId);
-        if (ownMedia != null) staleMedia.addAll(ownMedia);
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            long ownUserId = UserConfig.getInstance(account).clientUserId;
+            if (ownUserId <= 0 || ownUserIds.contains(ownUserId)) {
+                continue;
+            }
+            ownUserIds.add(ownUserId);
+            List<String> ownMedia = db.folder42Dao().getMediaMetadataFromSender(ownUserId);
+            if (ownMedia != null) staleMedia.addAll(ownMedia);
+        }
         int days = ApplicationLoader.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getInt(KEY_RETENTION_DAYS, 0);
         long cutoff = days > 0 ? System.currentTimeMillis() / 1000L - days * 86400L : 0;
         if (days > 0) {
@@ -201,8 +210,10 @@ public final class Folder42ArchiveManager {
             if (expiredMedia != null) staleMedia.addAll(expiredMedia);
         }
         db.runInTransaction(() -> {
-            db.folder42Dao().removeEditsFromSender(ownUserId);
-            db.folder42Dao().removeMessagesFromSender(ownUserId);
+            for (Long ownUserId : ownUserIds) {
+                db.folder42Dao().removeEditsFromSender(ownUserId);
+                db.folder42Dao().removeMessagesFromSender(ownUserId);
+            }
             if (days > 0) {
                 db.folder42Dao().deleteEditsBefore(cutoff);
                 db.folder42Dao().deleteMessagesBefore(cutoff);
@@ -559,12 +570,19 @@ public final class Folder42ArchiveManager {
 
     public static void recordEdit(long dialogId, String chatTitle, int chatType,
                                   long messageId, String newText, long messageDate, long editedAt) {
+        recordEditForAccount(UserConfig.selectedAccount, dialogId, chatTitle, chatType,
+                messageId, newText, messageDate, editedAt);
+    }
+
+    public static void recordEditForAccount(int account, long dialogId, String chatTitle, int chatType,
+                                            long messageId, String newText, long messageDate, long editedAt) {
         if (dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) {
             return;
         }
         final String chatId = String.valueOf(dialogId);
         final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
         final String safeText = newText == null ? "" : newText;
+        final long ownUserId = UserConfig.getInstance(account).clientUserId;
         executor.execute(() -> {
             awaitPendingMedia(chatId, messageId);
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
@@ -575,7 +593,7 @@ public final class Folder42ArchiveManager {
                 // Without a pre-edit copy we cannot identify the author reliably.
                 // Never create a speculative record for an unknown sender.
                 if (previous == null || previous.archiveType != 0 ||
-                        previous.senderId == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
+                        (ownUserId > 0 && previous.senderId == ownUserId)) {
                     return;
                 }
                 if (TextUtils.equals(previous.text, safeText)) {
@@ -596,7 +614,6 @@ public final class Folder42ArchiveManager {
             }
         });
     }
-
     public static void recordDeleteByMessageId(long messageId, long channelId, String chatTitle, int chatType) {
         recordDeleteByMessageIdForAccount(UserConfig.selectedAccount, messageId, channelId, chatTitle, chatType);
     }
@@ -776,8 +793,9 @@ public final class Folder42ArchiveManager {
         awaitPendingMedia(chatId, messageId);
         cleanupExpiredMessagesNow(db);
         ArchivedMessageEntity existing = db.folder42Dao().getMessage(chatId, messageId);
+        long ownUserId = UserConfig.getInstance(account).clientUserId;
         if (existing == null || existing.archiveType != 0 || existing.deletedAt != null ||
-                existing.senderId == UserConfig.getInstance(account).clientUserId) {
+                (ownUserId > 0 && existing.senderId == ownUserId)) {
             return;
         }
         ArchivedChatEntity archivedChat = db.folder42Dao().getChat(chatId);

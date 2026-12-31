@@ -72,6 +72,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     private boolean showingFullCopy;
     private boolean languageObserverAdded;
     private MediaPlayer audioPlayer;
+    private AlertDialog activeVideoDialog;
     private String activeAudioPath;
     private MessageHolder activeAudioHolder;
     private boolean audioPrepared;
@@ -297,6 +298,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
 
     private void openArchivedVideo(Context context, String path) {
         if (context == null || path == null || !new File(path).isFile()) return;
+        dismissActiveVideoDialog();
 
         VideoView videoView = new VideoView(context);
         videoView.setBackgroundColor(Color.BLACK);
@@ -320,7 +322,9 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             openArchivedMedia(context, path);
             return true;
         });
+        activeVideoDialog = dialog;
         dialog.setOnDismissListener(ignored -> {
+            if (activeVideoDialog == dialog) activeVideoDialog = null;
             try {
                 videoView.stopPlayback();
             } catch (Exception error) {
@@ -330,6 +334,14 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(300));
+        }
+    }
+
+    private void dismissActiveVideoDialog() {
+        AlertDialog dialog = activeVideoDialog;
+        activeVideoDialog = null;
+        if (dialog != null && dialog.isShowing()) {
+            dialog.dismiss();
         }
     }
 
@@ -613,6 +625,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     @Override
     public void onPause() {
         super.onPause();
+        dismissActiveVideoDialog();
         if (audioPlayer != null && audioPrepared) {
             try {
                 if (audioPlayer.isPlaying()) {
@@ -636,6 +649,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reloadInterface);
             languageObserverAdded = false;
         }
+        dismissActiveVideoDialog();
         super.onFragmentDestroy();
         releaseAudioPlayer(false);
         databaseExecutor.shutdown();
