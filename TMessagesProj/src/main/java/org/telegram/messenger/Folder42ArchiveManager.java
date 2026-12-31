@@ -295,6 +295,146 @@ public final class Folder42ArchiveManager {
     }
 
     /**
+     * Captures ordinary-cloud-chat TTL media before Telegram clears it after viewing.
+     * This is deliberately separate from saveMessage(): TTL captures include the
+     * current user's own expiring media, while automatic edit/delete baselines do not.
+     *
+     * Completion is called only after media-copy tasks have finished, so the caller
+     * can then safely let Telegram perform its normal local media cleanup.
+     */
+    public static void saveExpiringMessagesBeforeBurn(int account,
+                                                       ArrayList<TLRPC.Message> sourceMessages,
+                                                       Runnable completion) {
+        if (sourceMessages == null || sourceMessages.isEmpty() ||
+                ApplicationLoader.applicationContext == null) {
+            if (completion != null) completion.run();
+            return;
+        }
+        final ArrayList<TLRPC.Message> messages = new ArrayList<>(sourceMessages);
+        executor.execute(() -> {
+            ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
+            ArrayList<ExpiringMessageInfo> savedMessages = new ArrayList<>();
+            try {
+                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+                long ownUserId = UserConfig.getInstance(account).clientUserId;
+                for (TLRPC.Message message : messages) {
+                    if (message == null || message.id == 0) continue;
+                    long dialogId = MessageObject.getDialogId(message);
+                    if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) continue;
+                    TLRPC.MessageMedia media = MessageObject.getMedia(message);
+                    if (message.ttl <= 0 && (media == null || media.ttl_seconds <= 0)) continue;
+                    if (isInStandardArchive(account, dialogId)) continue;
+
+                    String chatId = String.valueOf(dialogId);
+                    String title = "";
+                    int chatType = 0;
+                    if (dialogId > 0) {
+                        TLRPC.User user = MessagesController.getInstance(account).getUser(dialogId);
+                        if (user != null) title = UserObject.getUserName(user);
+                    } else {
+                        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+                        if (chat != null) {
+                            title = chat.title;
+                            chatType = chat.broadcast ? 2 : 1;
+                        }
+                    }
+                    if (TextUtils.isEmpty(title)) {
+                        title = LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId);
+                    }
+
+                    long senderId = message.out || isOwnMessage(message, ownUserId)
+                            ? ownUserId
+                            : (message.from_id == null ? (dialogId > 0 ? dialogId : 0)
+                            : DialogObject.getPeerDialogId(message.from_id));
+                    String body = message.message == null ? "" : message.message;
+                    String mediaType = media == null ? null : media.getClass().getSimpleName();
+                    String initialMediaMetadata = mediaType == null ? null : "TTL:" + mediaType + "|not_downloaded";
+                    if (TextUtils.isEmpty(body) && mediaType != null) {
+                        body = LocaleController.getString("Folder42AttachmentPrefix", R.string.Folder42AttachmentPrefix) + mediaType;
+                    }
+                    if (TextUtils.isEmpty(body)) {
+                        body = LocaleController.getString("Folder42MessageWithoutText", R.string.Folder42MessageWithoutText);
+                    }
+
+                    final String savedTitle = title;
+                    final int savedType = chatType;
+                    final long savedDialogId = dialogId;
+                    db.runInTransaction(() -> {
+                        long now = System.currentTimeMillis();
+                        db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
+                                chatId, savedTitle, savedType, now, now, true));
+                        ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, message.id);
+                        if (previous == null) {
+                            db.folder42Dao().insertMessage(new ArchivedMessageEntity(
+                                    chatId + ":" + message.id, chatId, message.id, senderId, body,
+                                    message.date, 0, null, initialMediaMetadata));
+                        }
+                    });
+
+                    if (media != null) {
+                        mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, message.id, message, 0));
+                    }
+                    savedMessages.add(new ExpiringMessageInfo(
+                            chatId, savedTitle, savedType, savedDialogId, message.id));
+                }
+
+                if (!mediaTasks.isEmpty()) {
+                    try {
+                        CompletableFuture.allOf(mediaTasks.toArray(new CompletableFuture<?>[0])).join();
+                    } catch (Throwable error) {
+                        // A failed or unavailable attachment must not prevent Telegram's
+                        // normal expiry cleanup; its text/preview record is still retained.
+                        FileLog.e(error);
+                    }
+                }
+
+                for (ExpiringMessageInfo item : savedMessages) {
+                    long eventTime = System.currentTimeMillis();
+                    int updated = db.folder42Dao().markTimedMessageExpired(
+                            item.chatId, item.messageId, eventTime);
+                    if (updated > 0) {
+                        db.folder42Dao().activateChat(
+                                item.chatId, item.chatTitle, item.chatType, eventTime);
+                        Folder42Notifications.notifyMessageChanged(
+                                ApplicationLoader.applicationContext,
+                                item.chatTitle, true, item.dialogId, (int) item.messageId);
+                    }
+                }
+                if (!savedMessages.isEmpty()) {
+                    BackupAgent.requestBackup();
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            } finally {
+                if (completion != null) {
+                    try {
+                        completion.run();
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    }
+                }
+            }
+        });
+    }
+
+    private static final class ExpiringMessageInfo {
+        final String chatId;
+        final String chatTitle;
+        final int chatType;
+        final long dialogId;
+        final long messageId;
+
+        ExpiringMessageInfo(String chatId, String chatTitle, int chatType,
+                            long dialogId, long messageId) {
+            this.chatId = chatId;
+            this.chatTitle = chatTitle;
+            this.chatType = chatType;
+            this.dialogId = dialogId;
+            this.messageId = messageId;
+        }
+    }
+
+    /**
      * Telegram may replace expired TTL media with empty photo/document objects.
      * Do not let a later placeholder update overwrite metadata for a copy that
      * Folder 42 successfully saved while the media bytes were still available.
@@ -422,6 +562,9 @@ public final class Folder42ArchiveManager {
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null) return null;
         String mediaType = media.getClass().getSimpleName();
+        if (message.ttl > 0 || media.ttl_seconds > 0) {
+            mediaType = "TTL:" + mediaType;
+        }
         File source = FileLoader.getInstance(account).getPathToMessage(message, false);
 
         int cacheType = media.ttl_seconds != 0 ? 1 : 0;
