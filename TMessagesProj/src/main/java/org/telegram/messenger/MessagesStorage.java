@@ -12086,6 +12086,10 @@ public class MessagesStorage extends BaseController {
 
     }
 
+    public boolean isFolder42ArchivedChannel(long dialogId) {
+        return isFolder42DialogInStandardArchive(dialogId);
+    }
+
     public boolean isFolder42DialogInStandardArchive(long dialogId) {
         if (dialogId == 0 || database == null) return false;
         SQLiteCursor cursor = null;
@@ -14916,6 +14920,7 @@ public class MessagesStorage extends BaseController {
                     while (cursor.next()) {
                         long did = cursor.longValue(0);
                         int mid = cursor.intValue(5);
+                        boolean encryptedDialog = DialogObject.isEncryptedDialog(did);
                         boolean trackedFolder42Dialog = isFolder42DialogTracked(did);
                         boolean archivedFolder42Dialog = isFolder42DialogInStandardArchive(did);
                         if (archivedFolder42Dialog) {
