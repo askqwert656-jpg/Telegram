@@ -13998,12 +13998,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
         final int primaryColor = darkTheme ? Color.rgb(250, 241, 255) : Color.rgb(35, 22, 51);
         final int secondaryColor = darkTheme ? Color.rgb(225, 207, 241) : Color.rgb(99, 78, 125);
-        final int headerDrawableId = darkTheme ? R.drawable.potuzhnogram_header_dark : R.drawable.potuzhnogram_header_light;
-
-        // Clear the ActionBar blur scrim so it does not soften the custom PotuzhnoGram artwork.
-        // The native title, navigation and menu controls remain unchanged.
+        // A crisp theme-aware gradient replaces the compressed photographic header.
+        // It keeps the red-violet PotuzhnoGram palette without a blurry bitmap on small screens.
         actionBar.setBackgroundColor(Color.TRANSPARENT);
-        Drawable headerDrawable = actionBar.getResources().getDrawable(headerDrawableId).mutate();
+        int[] headerColors = darkTheme
+                ? new int[]{0xFF100B20, 0xFF26102F, 0xFF51183F, 0xFF21102D}
+                : new int[]{0xFFF5EEF9, 0xFFF1DDEA, 0xFFF7E2E7, 0xFFF3EAF8};
+        GradientDrawable headerDrawable = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, headerColors);
+        headerDrawable.setGradientType(GradientDrawable.LINEAR_GRADIENT);
         actionBar.setBackground(headerDrawable);
         actionBar.setTitleColor(primaryColor);
         actionBar.setItemsColor(primaryColor, false);
