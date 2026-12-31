@@ -12102,6 +12102,25 @@ public class MessagesStorage extends BaseController {
         }
     }
 
+    /**
+     * Search results and public previews can be cached in messages_v2 without being
+     * part of the user's actual dialog list. Folder 42 must never treat those cached
+     * messages as conversations the user has joined or added.
+     */
+    private boolean isFolder42DialogTracked(long dialogId) {
+        if (dialogId == 0 || database == null) return false;
+        SQLiteCursor cursor = null;
+        try {
+            cursor = database.queryFinalized("SELECT 1 FROM dialogs WHERE did = " + dialogId + " LIMIT 1");
+            return cursor.next();
+        } catch (Exception e) {
+            FileLog.e(e);
+            return false;
+        } finally {
+            if (cursor != null) cursor.dispose();
+        }
+    }
+
     private void saveFolder42Baselines(ArrayList<TLRPC.Message> messages) {
         if (messages == null || messages.isEmpty()) return;
         final long selfId = getUserConfig().getClientUserId();
@@ -12110,6 +12129,9 @@ public class MessagesStorage extends BaseController {
             if (message == null || message.id <= 0) continue;
             long dialogId = MessageObject.getDialogId(message);
             if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) continue;
+            // putMessagesInternal also receives public-chat search results and previews.
+            // Only archive baselines for dialogs that exist in the real dialog list.
+            if (!isFolder42DialogTracked(dialogId)) continue;
             long senderId = message.out ? selfId : (message.from_id != null
                     ? DialogObject.getPeerDialogId(message.from_id)
                     : (dialogId > 0 ? dialogId : 0));
