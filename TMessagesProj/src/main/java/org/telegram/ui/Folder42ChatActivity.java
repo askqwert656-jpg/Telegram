@@ -237,7 +237,8 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     private Bitmap decodeArchivedPreview(String path) {
         if (path == null) return null;
         String lower = path.toLowerCase();
-        if (lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".mov")) {
+        if (lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") ||
+                lower.endsWith(".mov") || lower.endsWith(".3gp") || lower.endsWith(".m4v")) {
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(path);
@@ -309,12 +310,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                 .setView(videoView)
                 .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
                 .create();
-        videoView.setOnPreparedListener(player -> {
-            player.setOnVideoSizeChangedListener((mp, width, height) -> {
-                videoView.setOnPreparedListener(null);
-            });
-            videoView.start();
-        });
+        videoView.setOnPreparedListener(player -> videoView.start());
         videoView.setOnCompletionListener(player -> videoView.seekTo(0));
         videoView.setOnErrorListener((player, what, extra) -> {
             if (dialog.isShowing()) dialog.dismiss();
