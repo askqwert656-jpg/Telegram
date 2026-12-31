@@ -269,7 +269,7 @@ public final class Folder42ArchiveManager {
                         changed[0] = true;
                     }
                 });
-                if (mediaType != null) {
+                if (mediaType != null && !isUnavailableExpiredMedia(sourceMessage)) {
                     scheduleAutomaticMediaArchive(account, dialogId, chatId, messageId, sourceMessage);
                 }
                 BackupAgent.requestBackup();
@@ -281,6 +281,19 @@ public final class Folder42ArchiveManager {
                 FileLog.e(error);
             }
         });
+    }
+
+    /**
+     * Telegram may replace expired TTL media with empty photo/document objects.
+     * Do not let a later placeholder update overwrite metadata for a copy that
+     * Folder 42 successfully saved while the media bytes were still available.
+     */
+    private static boolean isUnavailableExpiredMedia(TLRPC.Message message) {
+        if (message == null) return false;
+        TLRPC.MessageMedia media = MessageObject.getMedia(message);
+        if (media == null || media.ttl_seconds == 0) return false;
+        return media.photo instanceof TLRPC.TL_photoEmpty ||
+                media.document instanceof TLRPC.TL_documentEmpty;
     }
 
     private static String mediaTaskKey(String chatId, long messageId, int archiveType) {
