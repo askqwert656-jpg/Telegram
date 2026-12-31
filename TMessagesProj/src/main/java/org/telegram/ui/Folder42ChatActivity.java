@@ -619,6 +619,11 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         return LocaleController.formatString(R.string.Folder42SenderId, Math.abs(senderId));
     }
 
+    private boolean isTimedMedia(ArchivedMessageEntity message) {
+        return message != null && message.mediaMetadata != null &&
+                message.mediaMetadata.startsWith("TTL:");
+    }
+
     private boolean isGeneratedAttachmentText(ArchivedMessageEntity message) {
         if (message == null || message.mediaMetadata == null || message.text == null) return false;
         return message.text.startsWith("Вложение: ") || message.text.startsWith("Attachment: ") || message.text.startsWith("Вкладення: ");
@@ -668,7 +673,16 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     dialog.show();
                     return;
                 }
-                if (message.deletedAt != null) history.append("\n\n").append(LocaleController.getString("Folder42MessageDeleted", R.string.Folder42MessageDeleted));
+                if (message.deletedAt != null) {
+                    history.append("\n\n").append(LocaleController.getString(
+                            isTimedMedia(message) ? "Folder42MessageExpired" : "Folder42MessageDeleted",
+                            isTimedMedia(message) ? R.string.Folder42MessageExpired : R.string.Folder42MessageDeleted));
+                    String savedMediaPath = getArchivedMediaPath(message.mediaMetadata);
+                    if (savedMediaPath != null) {
+                        history.append("\n\n").append(LocaleController.getString(
+                                "Folder42AttachmentSaved", R.string.Folder42AttachmentSaved));
+                    }
+                }
                 new AlertDialog.Builder(context).setTitle(LocaleController.getString("Folder42MessageDossier", R.string.Folder42MessageDossier)).setMessage(history.toString())
                         .setNeutralButton(LocaleController.getString("Folder42DeleteFromArchive", R.string.Folder42DeleteFromArchive), (dialog, which) -> deleteArchivedMessage(message))
                         .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null).show();
@@ -997,7 +1011,10 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             if (message.archiveType == 1) {
                 state = LocaleController.getString("Folder42FullCopyLabel", R.string.Folder42FullCopyLabel);
             } else {
-                state = message.deletedAt != null ? LocaleController.getString("Folder42DeletedLabel", R.string.Folder42DeletedLabel) : (message.editedAt > 0 ? LocaleController.getString("Folder42EditedLabel", R.string.Folder42EditedLabel) : "");
+                state = message.deletedAt != null
+                        ? LocaleController.getString(isTimedMedia(message) ? "Folder42ExpiredLabel" : "Folder42DeletedLabel",
+                                isTimedMedia(message) ? R.string.Folder42ExpiredLabel : R.string.Folder42DeletedLabel)
+                        : (message.editedAt > 0 ? LocaleController.getString("Folder42EditedLabel", R.string.Folder42EditedLabel) : "");
             }
             holder.meta.setText(date + (state.isEmpty() ? "" : (date.isEmpty() ? "" : " · ") + state));
             holder.itemView.setOnClickListener(v -> showMessageHistory(message));
