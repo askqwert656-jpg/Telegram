@@ -303,6 +303,8 @@
     <string name="Folder42MessageWithoutText">Повідомлення без тексту</string>
     <string name="Folder42FullCopyLabel">  ·  ПОВНА КОПІЯ</string>
     <string name="Folder42DeletedLabel">  ·  ВИДАЛЕНО</string>
+    <string name="Folder42ExpiredLabel">  ·  САМОЗНИЩЕНО</string>
+    <string name="Folder42MessageExpired">Повідомлення зникло за таймером.</string>
     <string name="Folder42EditedLabel">  ·  ЗМІНЕНО</string>
     <string name="Folder42SavedText">Збережений текст: </string>
     <string name="Folder42EditedAt">Змінено: </string>
