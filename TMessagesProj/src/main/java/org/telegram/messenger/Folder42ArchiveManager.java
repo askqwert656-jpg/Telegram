@@ -326,7 +326,12 @@ public final class Folder42ArchiveManager {
                     AndroidUtilities.runOnUIThread(() ->
                             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
                 } else {
-                    deleteArchivedMediaFile(metadata);
+                    // A retry can resolve to the same deterministic destination path
+                    // as an already-saved copy. If the database still references that
+                    // path, deleting it here would destroy the valid archived file.
+                    if (metadata == null || db.folder42Dao().countMessagesUsingMedia(metadata) == 0) {
+                        deleteArchivedMediaFile(metadata);
+                    }
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
