@@ -35,6 +35,8 @@ import com.example.tgarchive.database.Folder42Dao;
 import com.example.tgarchive.database.MessageEditEntity;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
+import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.Folder42ArchiveManager;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
@@ -43,6 +45,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ProfileActivity;
@@ -114,9 +117,17 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
-                if (id == -1) finishFragment();
+                if (id == -1) {
+                    finishFragment();
+                } else if (id == 1) {
+                    saveAvailableConversationCopy();
+                }
             }
         });
+        ActionBarMenu menu = actionBar.createMenu();
+        org.telegram.ui.ActionBar.ActionBarMenuItem saveCopyItem = menu.addItem(1, R.drawable.msg_add);
+        saveCopyItem.setContentDescription(LocaleController.getString(
+                "Folder42SaveAvailableCopyDescription", R.string.Folder42SaveAvailableCopyDescription));
 
         FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
@@ -229,11 +240,22 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
 
     private String getArchivedMediaPath(String metadata) {
         if (metadata == null) return null;
-        int separator = metadata.indexOf('|');
-        if (separator < 0 || separator == metadata.length() - 1) return null;
-        String path = metadata.substring(separator + 1);
+        String[] parts = metadata.split("\\|", 3);
+        if (parts.length < 2) return null;
+        String path = parts[1];
+        if (TextUtils.isEmpty(path) || "not_downloaded".equals(path) ||
+                "not_saved".equals(path) || "not_supported".equals(path)) return null;
         File file = new File(path);
         return file.isFile() ? path : null;
+    }
+
+    private String getArchivedPreviewPath(String metadata) {
+        if (metadata == null) return null;
+        String[] parts = metadata.split("\\|", 3);
+        String path = parts.length >= 3 ? parts[2] : null;
+        if (TextUtils.isEmpty(path)) return getArchivedMediaPath(metadata);
+        File file = new File(path);
+        return file.isFile() ? path : getArchivedMediaPath(metadata);
     }
 
     private Bitmap decodeArchivedPreview(String path) {
@@ -505,6 +527,44 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             });
             Folder42ArchiveManager.deleteArchivedMediaIfUnused(message.mediaMetadata);
             AndroidUtilities.runOnUIThread(this::loadMessages);
+        });
+    }
+
+    private void saveAvailableConversationCopy() {
+        final long dialogId;
+        try {
+            dialogId = Long.parseLong(chatId);
+        } catch (Exception error) {
+            FileLog.e(error);
+            return;
+        }
+        getMessagesStorage().getFolder42Conversation(dialogId, (localMessages, incomplete) -> {
+            Context context = getParentActivity();
+            if (context == null) return;
+            if (localMessages == null || localMessages.isEmpty()) {
+                android.widget.Toast.makeText(context,
+                        LocaleController.getString("Folder42NoLocalMessages", R.string.Folder42NoLocalMessages),
+                        android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ArrayList<TLRPC.Message> copy = new ArrayList<>(localMessages);
+            int chatType = DialogObject.isEncryptedDialog(dialogId) ? 3 : 0;
+            if (dialogId < 0 && !DialogObject.isEncryptedDialog(dialogId)) {
+                TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
+                if (chat != null) chatType = chat.broadcast ? 2 : 1;
+            }
+            Folder42ArchiveManager.saveFullConversation(currentAccount, dialogId, chatTitle,
+                    chatType, copy, !incomplete, () -> {
+                        showingFullCopy = true;
+                        updateTabs();
+                        loadMessages();
+                        Context parent = getParentActivity();
+                        if (parent != null) {
+                            android.widget.Toast.makeText(parent,
+                                    LocaleController.formatString(R.string.Folder42LocalCopySaved, copy.size()),
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    });
         });
     }
 
@@ -822,26 +882,29 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             holder.body.setText(hasText ? getLocalizedMessageText(message) : "");
             holder.body.setVisibility(hasText ? View.VISIBLE : View.GONE);
             String mediaPath = getArchivedMediaPath(message.mediaMetadata);
+            String previewPath = getArchivedPreviewPath(message.mediaMetadata);
             holder.preview.setImageDrawable(null);
-            holder.preview.setTag(mediaPath);
+            holder.preview.setTag(previewPath);
             holder.previewContainer.setTag(mediaPath);
             holder.videoPlayOverlay.setVisibility(isVideoMedia(mediaPath) ? View.VISIBLE : View.GONE);
             holder.previewContainer.setOnClickListener(null);
-            if (mediaPath != null && (mediaPath.matches("(?i).*\\.(jpg|jpeg|png|webp|gif|mp4|mkv|webm|mov|3gp|m4v)$"))) {
+            if (previewPath != null && (previewPath.matches("(?i).*\\.(jpg|jpeg|png|webp|gif|mp4|mkv|webm|mov|3gp|m4v)$"))) {
                 holder.previewContainer.setVisibility(View.VISIBLE);
                 holder.previewContainer.setContentDescription(LocaleController.getString(
                         isVideoMedia(mediaPath) ? "Folder42PlayVideo" : "Folder42OpenAttachment",
                         isVideoMedia(mediaPath) ? R.string.Folder42PlayVideo : R.string.Folder42OpenAttachment));
-                holder.previewContainer.setOnClickListener(v -> {
-                    if (mediaPath.equals(holder.previewContainer.getTag())) {
-                        openArchivedMediaSmart(getParentActivity(), mediaPath);
-                    }
-                });
+                if (mediaPath != null) {
+                    holder.previewContainer.setOnClickListener(v -> {
+                        if (mediaPath.equals(holder.previewContainer.getTag())) {
+                            openArchivedMediaSmart(getParentActivity(), mediaPath);
+                        }
+                    });
+                }
                 try {
                     databaseExecutor.execute(() -> {
-                        Bitmap bitmap = decodeArchivedPreview(mediaPath);
+                        Bitmap bitmap = decodeArchivedPreview(previewPath);
                         AndroidUtilities.runOnUIThread(() -> {
-                            if (holder.preview != null && mediaPath.equals(holder.preview.getTag())) {
+                            if (holder.preview != null && previewPath.equals(holder.preview.getTag())) {
                                 if (bitmap != null) {
                                     holder.preview.setImageBitmap(bitmap);
                                 } else {
@@ -915,6 +978,9 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     holder.media.setText(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment));
                     holder.media.setVisibility(View.VISIBLE);
                     holder.media.setOnClickListener(v -> openArchivedMediaSmart(getParentActivity(), mediaPath));
+                } else if (previewPath != null) {
+                    holder.media.setText(LocaleController.getString("Folder42PreviewOnly", R.string.Folder42PreviewOnly));
+                    holder.media.setVisibility(View.VISIBLE);
                 } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
                     holder.media.setText(LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded));
                     holder.media.setVisibility(View.VISIBLE);
