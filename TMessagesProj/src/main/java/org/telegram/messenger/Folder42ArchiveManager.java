@@ -590,10 +590,13 @@ public final class Folder42ArchiveManager {
     }
 
     public static void recordDeleteByMessageId(long messageId, long channelId, String chatTitle, int chatType) {
+        recordDeleteByMessageIdForAccount(UserConfig.selectedAccount, messageId, channelId, chatTitle, chatType);
+    }
+
+    /** Account-aware deletion resolver used by push and update processing. */
+    public static void recordDeleteByMessageIdForAccount(int account, long messageId, long channelId,
+                                                         String chatTitle, int chatType) {
         if (messageId == 0 || ApplicationLoader.applicationContext == null) return;
-        // Resolve and mark the baseline in one serialized task. The previous implementation
-        // queued a second executor task from inside this one, making push-triggered deletion
-        // handling unnecessarily racy when Android had just started the process in background.
         executor.execute(() -> {
             try {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
@@ -610,7 +613,7 @@ public final class Folder42ArchiveManager {
                 long dialogId = Long.parseLong(chatId);
                 String resolvedTitle = TextUtils.isEmpty(chatTitle) ? chat.title : chatTitle;
                 int resolvedType = chatType != 0 ? chatType : chat.chatType;
-                recordDeleteNow(db, dialogId, resolvedTitle, resolvedType, messageId,
+                recordDeleteNow(db, account, dialogId, resolvedTitle, resolvedType, messageId,
                         System.currentTimeMillis());
             } catch (Throwable error) {
                 FileLog.e(error);
@@ -620,25 +623,30 @@ public final class Folder42ArchiveManager {
 
     public static void recordDelete(long dialogId, String chatTitle, int chatType,
                                     long messageId, long deletedAt) {
+        recordDeleteForAccount(UserConfig.selectedAccount, dialogId, chatTitle, chatType, messageId, deletedAt);
+    }
+
+    public static void recordDeleteForAccount(int account, long dialogId, String chatTitle,
+                                              int chatType, long messageId, long deletedAt) {
         if (dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) return;
         executor.execute(() -> {
             try {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-                recordDeleteNow(db, dialogId, chatTitle, chatType, messageId, deletedAt);
+                recordDeleteNow(db, account, dialogId, chatTitle, chatType, messageId, deletedAt);
             } catch (Throwable error) {
                 FileLog.e(error);
             }
         });
     }
 
-    private static void recordDeleteNow(Folder42Database db, long dialogId, String chatTitle,
+    private static void recordDeleteNow(Folder42Database db, int account, long dialogId, String chatTitle,
                                         int chatType, long messageId, long deletedAt) {
         String chatId = String.valueOf(dialogId);
         awaitPendingMedia(chatId, messageId);
         cleanupExpiredMessagesNow(db);
         ArchivedMessageEntity existing = db.folder42Dao().getMessage(chatId, messageId);
         if (existing == null || existing.archiveType != 0 || existing.deletedAt != null ||
-                existing.senderId == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
+                existing.senderId == UserConfig.getInstance(account).clientUserId) {
             return;
         }
         ArchivedChatEntity archivedChat = db.folder42Dao().getChat(chatId);

@@ -18944,7 +18944,8 @@ public class MessagesController extends BaseController implements NotificationCe
                 TL_update.TL_updateDeleteMessages update = (TL_update.TL_updateDeleteMessages) baseUpdate;
                 for (Integer deletedMessageId : update.messages) {
                     if (deletedMessageId != null) {
-                        Folder42ArchiveManager.recordDeleteByMessageId(deletedMessageId, 0, null, 0);
+                        Folder42ArchiveManager.recordDeleteByMessageIdForAccount(currentAccount,
+                                deletedMessageId, 0, null, 0);
                     }
                 }
                 if (deletedMessages == null) {
@@ -19486,7 +19487,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 } else {
                     for (Integer deletedMessageId : update.messages) {
                         if (deletedMessageId != null) {
-                            Folder42ArchiveManager.recordDeleteByMessageId(deletedMessageId, update.channel_id, archiveTitle, archiveChatType);
+                            Folder42ArchiveManager.recordDeleteForAccount(currentAccount,
+                                    -((long) update.channel_id), archiveTitle, archiveChatType,
+                                    deletedMessageId, System.currentTimeMillis());
                         }
                     }
                 }

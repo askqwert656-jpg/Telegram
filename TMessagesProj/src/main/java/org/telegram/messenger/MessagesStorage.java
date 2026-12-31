@@ -14969,7 +14969,8 @@ public class MessagesStorage extends BaseController {
                                     Folder42ArchiveManager.saveMessage(currentAccount, did, archiveTitle, archiveChatType,
                                             message.id, senderId, message.message, message.date, message);
                                 }
-                                Folder42ArchiveManager.recordDelete(did, archiveTitle, archiveChatType, mid, System.currentTimeMillis());
+                                Folder42ArchiveManager.recordDeleteForAccount(currentAccount, did,
+                                        archiveTitle, archiveChatType, mid, System.currentTimeMillis());
                             }
                             if (!deleteFiles) {
                                 continue;
