@@ -340,6 +340,13 @@
     <string name="Folder42ClearMediaConfirm">Буде видалено лише локальні копії вкладень, збережені Папкою № 42. Текст повідомлень, листування та історія змін/видалень залишаться. Вкладення буде позначено як незбережені.</string>
     <string name="Folder42StorageCleared">Папка № 42 звільнила %1$s.</string>
     <string name="Folder42ClearMediaFailed">Не вдалося очистити медіа Папки № 42. Спробуй ще раз.</string>
+    <string name="Folder42BackupCreate">Створити резервну копію</string>
+    <string name="Folder42BackupRestore">Відновити з копії</string>
+    <string name="Folder42BackupWorking">Обробка резервної копії Папки № 42…</string>
+    <string name="Folder42BackupSuccess">Операцію з резервною копією Папки № 42 завершено.</string>
+    <string name="Folder42BackupFailed">Не вдалося створити або відновити копію Папки № 42. Поточний архів навмисно не очищався.</string>
+    <string name="Folder42BackupRestoreConfirmTitle">Відновити Папку № 42?</string>
+    <string name="Folder42BackupRestoreConfirmMessage">Відновлення замінить поточну Папку № 42 вмістом вибраної копії, зокрема повідомленнями та збереженими медіафайлами. Обирай лише надійну копію. Якщо перевірка або відновлення завершаться помилкою, поточний архів буде повернуто.</string>
     <string name="Folder42ArchivedChannelExcluded">Канали зі звичайного Архіву не можна зберігати до Папки № 42</string>
     <string name="Folder42ConversationFallbackTitle">Листування %1$s</string>
     <string name="Folder42ChannelSubtitle">Канал · збережені події</string>
