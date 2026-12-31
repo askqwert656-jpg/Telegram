@@ -332,6 +332,14 @@
     <string name="Folder42AddConversationDescription">Додати листування</string>
     <string name="Folder42NotificationsDescription">Сповіщення Папки № 42</string>
     <string name="Folder42RetentionDescription">Термін зберігання листування</string>
+        <string name="Folder42StorageDescription">Сховище Папки № 42</string>
+    <string name="Folder42StorageTitle">Сховище Папки № 42</string>
+    <string name="Folder42StorageDetails">Збережені копії вкладень: %1$s\nБаза архіву: %2$s\nУсього: %3$s\n\nОчищення копій збереже текст повідомлень та історію змін/видалень, але збережені вкладення більше не відкриватимуться.</string>
+    <string name="Folder42ClearMediaCopies">Очистити копії вкладень</string>
+    <string name="Folder42ClearMediaConfirmTitle">Очистити медіа Папки № 42?</string>
+    <string name="Folder42ClearMediaConfirm">Буде видалено лише локальні копії вкладень, збережені Папкою № 42. Текст повідомлень, листування та історія змін/видалень залишаться. Вкладення буде позначено як незбережені.</string>
+    <string name="Folder42StorageCleared">Папка № 42 звільнила %1$s.</string>
+    <string name="Folder42ClearMediaFailed">Не вдалося очистити медіа Папки № 42. Спробуй ще раз.</string>
     <string name="Folder42ArchivedChannelExcluded">Канали зі звичайного Архіву не можна зберігати до Папки № 42</string>
     <string name="Folder42ConversationFallbackTitle">Листування %1$s</string>
     <string name="Folder42ChannelSubtitle">Канал · збережені події</string>

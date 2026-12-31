@@ -319,6 +319,14 @@
     <string name="Folder42AddConversationDescription">Добавить переписку</string>
     <string name="Folder42NotificationsDescription">Уведомления Папки № 42</string>
     <string name="Folder42RetentionDescription">Срок хранения переписок</string>
+        <string name="Folder42StorageDescription">Хранилище Папки № 42</string>
+    <string name="Folder42StorageTitle">Хранилище Папки № 42</string>
+    <string name="Folder42StorageDetails">Сохранённые копии вложений: %1$s\nБаза архива: %2$s\nВсего: %3$s\n\nОчистка копий сохранит текст сообщений и историю изменений/удалений, но сохранённые вложения больше не будут открываться.</string>
+    <string name="Folder42ClearMediaCopies">Очистить копии вложений</string>
+    <string name="Folder42ClearMediaConfirmTitle">Очистить медиа Папки № 42?</string>
+    <string name="Folder42ClearMediaConfirm">Будут удалены только локальные копии вложений, сохранённые Папкой № 42. Текст сообщений, переписки и история изменений/удалений останутся. Вложения будут отмечены как несохранённые.</string>
+    <string name="Folder42StorageCleared">Папка № 42 освободила %1$s.</string>
+    <string name="Folder42ClearMediaFailed">Не удалось очистить медиа Папки № 42. Попробуй ещё раз.</string>
     <string name="Folder42ArchivedChannelExcluded">Каналы из обычного Архива нельзя сохранять в Папку № 42</string>
     <string name="Folder42ConversationFallbackTitle">Переписка %1$s</string>
     <string name="Folder42ChannelSubtitle">Канал · сохранённые события</string>

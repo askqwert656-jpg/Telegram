@@ -56,6 +56,7 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
     private org.telegram.ui.ActionBar.ActionBarMenuItem addChatItem;
     private org.telegram.ui.ActionBar.ActionBarMenuItem notificationsItem;
     private org.telegram.ui.ActionBar.ActionBarMenuItem retentionItem;
+    private org.telegram.ui.ActionBar.ActionBarMenuItem storageItem;
     private boolean languageObserverAdded;
 
     @Override
@@ -89,6 +90,9 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
         retentionItem = menu.addItem(3, R.drawable.msg_settings);
         retentionItem.setContentDescription(LocaleController.getString("Folder42RetentionDescription", R.string.Folder42RetentionDescription));
         retentionItem.setOnClickListener(v -> showRetentionDialog(context));
+        storageItem = menu.addItem(4, R.drawable.msg_filled_datausage);
+        storageItem.setContentDescription(LocaleController.getString("Folder42StorageDescription", R.string.Folder42StorageDescription));
+        storageItem.setOnClickListener(v -> showStorageDialog(context));
         if (Folder42Notifications.areEnabled(context) && Folder42Notifications.shouldRequestPermission(context) && getParentActivity() != null) {
             ActivityCompat.requestPermissions(getParentActivity(),
                     new String[]{Manifest.permission.POST_NOTIFICATIONS}, 42042);
@@ -173,6 +177,9 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
         if (retentionItem != null) {
             retentionItem.setContentDescription(LocaleController.getString("Folder42RetentionDescription", R.string.Folder42RetentionDescription));
         }
+        if (storageItem != null) {
+            storageItem.setContentDescription(LocaleController.getString("Folder42StorageDescription", R.string.Folder42StorageDescription));
+        }
         if (adapter != null) adapter.notifyDataSetChanged();
     }
 
@@ -199,6 +206,48 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
                     dialog.dismiss();
                 })
                 .setNegativeButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
+                .show();
+    }
+
+    private void showStorageDialog(Context context) {
+        final Context appContext = context.getApplicationContext();
+        databaseExecutor.execute(() -> {
+            long mediaSize = Folder42ArchiveManager.getArchivedMediaSizeBytes(appContext);
+            long databaseSize = Folder42ArchiveManager.getDatabaseStorageSizeBytes(appContext);
+            long totalSize = mediaSize + databaseSize;
+            AndroidUtilities.runOnUIThread(() -> {
+                Context activity = getParentActivity();
+                if (activity == null) return;
+                String details = LocaleController.formatString(
+                        R.string.Folder42StorageDetails,
+                        AndroidUtilities.formatFileSize(mediaSize),
+                        AndroidUtilities.formatFileSize(databaseSize),
+                        AndroidUtilities.formatFileSize(totalSize));
+                new AlertDialog.Builder(activity)
+                        .setTitle(LocaleController.getString("Folder42StorageTitle", R.string.Folder42StorageTitle))
+                        .setMessage(details)
+                        .setPositiveButton(LocaleController.getString("Folder42ClearMediaCopies", R.string.Folder42ClearMediaCopies),
+                                (dialog, which) -> confirmClearArchivedMedia(activity))
+                        .setNegativeButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
+                        .show();
+            });
+        });
+    }
+
+    private void confirmClearArchivedMedia(Context context) {
+        new AlertDialog.Builder(context)
+                .setTitle(LocaleController.getString("Folder42ClearMediaConfirmTitle", R.string.Folder42ClearMediaConfirmTitle))
+                .setMessage(LocaleController.getString("Folder42ClearMediaConfirm", R.string.Folder42ClearMediaConfirm))
+                .setNegativeButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
+                .setPositiveButton(LocaleController.getString(R.string.Clear), (dialog, which) ->
+                        Folder42ArchiveManager.clearArchivedMedia(context, freed -> {
+                            if (freed < 0) {
+                                Toast.makeText(context, LocaleController.getString("Folder42ClearMediaFailed", R.string.Folder42ClearMediaFailed), Toast.LENGTH_LONG).show();
+                            } else {
+                                Toast.makeText(context, LocaleController.formatString(R.string.Folder42StorageCleared, AndroidUtilities.formatFileSize(freed)), Toast.LENGTH_LONG).show();
+                            }
+                            loadChats();
+                        }))
                 .show();
     }
 

@@ -11735,6 +11735,14 @@
     <string name="Folder42AddConversationDescription">Add conversation</string>
     <string name="Folder42NotificationsDescription">Folder 42 notifications</string>
     <string name="Folder42RetentionDescription">Conversation retention</string>
+        <string name="Folder42StorageDescription">Folder 42 storage</string>
+    <string name="Folder42StorageTitle">Folder 42 storage</string>
+    <string name="Folder42StorageDetails">Saved media copies: %1$s\nArchive database: %2$s\nTotal: %3$s\n\nClearing media copies keeps message text and edit/delete history, but saved attachments will no longer open.</string>
+    <string name="Folder42ClearMediaCopies">Clear saved media copies</string>
+    <string name="Folder42ClearMediaConfirmTitle">Clear Folder 42 media?</string>
+    <string name="Folder42ClearMediaConfirm">This deletes only local attachment copies saved by Folder 42. Message text, conversation entries and edit/delete history remain. Attachments will show as not saved.</string>
+    <string name="Folder42StorageCleared">Folder 42 freed %1$s.</string>
+    <string name="Folder42ClearMediaFailed">Could not clear Folder 42 media. Please try again.</string>
     <string name="Folder42ArchivedChannelExcluded">Channels in the regular Archive cannot be saved to Folder 42</string>
     <string name="Folder42ConversationFallbackTitle">Conversation %1$s</string>
     <string name="Folder42ChannelSubtitle">Channel · saved events</string>

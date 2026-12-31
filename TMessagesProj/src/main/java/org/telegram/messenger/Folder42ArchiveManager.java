@@ -27,6 +27,8 @@ public final class Folder42ArchiveManager {
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<String>> pendingMedia = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Object mediaTaskLock = new Object();
+    private static int activeMediaTasks;
     private static final String PREFS = "folder42_archive_settings";
     private static final String KEY_RETENTION_DAYS = "retention_days";
 
@@ -47,6 +49,8 @@ public final class Folder42ArchiveManager {
         final String chatId = String.valueOf(dialogId);
         executor.execute(() -> {
             try {
+                // Let in-flight copy operations finish before deleting this chat's media directory.
+                awaitMediaTasks();
                 Folder42Database db = Folder42Database.getInstance(appContext);
                 db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(chatId));
                 deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media/" + dialogId));
@@ -56,6 +60,80 @@ public final class Folder42ArchiveManager {
             } catch (Throwable error) {
                 FileLog.e(error);
             }
+        });
+    }
+
+    private static long getDirectorySize(File file) {
+        if (file == null || !file.exists()) return 0;
+        if (file.isFile()) return file.length();
+        File[] children = file.listFiles();
+        if (children == null) return 0;
+        long size = 0;
+        for (File child : children) {
+            long childSize = getDirectorySize(child);
+            if (Long.MAX_VALUE - size < childSize) return Long.MAX_VALUE;
+            size += childSize;
+        }
+        return size;
+    }
+
+    /** Size of media copies saved specifically for Folder 42. */
+    public static long getArchivedMediaSizeBytes(android.content.Context context) {
+        if (context == null) return 0;
+        return getDirectorySize(new File(context.getApplicationContext().getFilesDir(), "folder42_media"));
+    }
+
+    /** Includes the Room database and SQLite sidecar files. */
+    public static long getDatabaseStorageSizeBytes(android.content.Context context) {
+        if (context == null) return 0;
+        File database = context.getApplicationContext().getDatabasePath("potuzhnogram_folder_42.db");
+        long size = 0;
+        String[] suffixes = new String[]{"", "-wal", "-shm", "-journal"};
+        for (String suffix : suffixes) {
+            File file = suffix.isEmpty() ? database : new File(database.getAbsolutePath() + suffix);
+            if (file.isFile()) size += file.length();
+        }
+        return size;
+    }
+
+    private static void awaitMediaTasks() {
+        synchronized (mediaTaskLock) {
+            while (activeMediaTasks > 0) {
+                try {
+                    mediaTaskLock.wait();
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Deletes only Folder 42's saved attachment copies; text and edit/delete history remain. */
+    public static void clearArchivedMedia(android.content.Context context, Utilities.Callback<Long> onDone) {
+        if (context == null) {
+            if (onDone != null) AndroidUtilities.runOnUIThread(() -> onDone.run(-1L));
+            return;
+        }
+        final android.content.Context appContext = context.getApplicationContext();
+        executor.execute(() -> {
+            long freed = -1L;
+            try {
+                // No new media task can be queued here: all archive writes share this executor.
+                awaitMediaTasks();
+                long before = getArchivedMediaSizeBytes(appContext);
+                Folder42Database db = Folder42Database.getInstance(appContext);
+                db.runInTransaction(() -> db.folder42Dao().clearAllMediaReferences());
+                deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media"));
+                BackupAgent.requestBackup();
+                freed = Math.max(0, before - getArchivedMediaSizeBytes(appContext));
+                AndroidUtilities.runOnUIThread(() ->
+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+            final long result = freed;
+            if (onDone != null) AndroidUtilities.runOnUIThread(() -> onDone.run(result));
         });
     }
 
@@ -183,9 +261,13 @@ public final class Folder42ArchiveManager {
                                                                    long messageId, TLRPC.Message message, int archiveType) {
         String key = mediaTaskKey(chatId, messageId, archiveType);
         CompletableFuture<String> created = new CompletableFuture<>();
-        CompletableFuture<String> pending = pendingMedia.putIfAbsent(key, created);
-        if (pending != null) return pending;
-        mediaExecutor.execute(() -> {
+        synchronized (mediaTaskLock) {
+            CompletableFuture<String> pending = pendingMedia.putIfAbsent(key, created);
+            if (pending != null) return pending;
+            activeMediaTasks++;
+        }
+        try {
+            mediaExecutor.execute(() -> {
             String metadata = null;
             try {
                 metadata = archiveMessageMedia(account, dialogId, message, archiveType);
@@ -200,11 +282,24 @@ public final class Folder42ArchiveManager {
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
-            } finally {
-                created.complete(metadata);
-                pendingMedia.remove(key, created);
+                } finally {
+                    created.complete(metadata);
+                    pendingMedia.remove(key, created);
+                    synchronized (mediaTaskLock) {
+                        activeMediaTasks--;
+                        mediaTaskLock.notifyAll();
+                    }
+                }
+            });
+        } catch (RuntimeException error) {
+            pendingMedia.remove(key, created);
+            created.completeExceptionally(error);
+            synchronized (mediaTaskLock) {
+                activeMediaTasks--;
+                mediaTaskLock.notifyAll();
             }
-        });
+            FileLog.e(error);
+        }
         return created;
     }
 

@@ -59,6 +59,9 @@ public interface Folder42Dao {
     @Query("SELECT COUNT(*) FROM folder42_messages WHERE media_metadata = :mediaMetadata")
     int countMessagesUsingMedia(String mediaMetadata);
 
+    @Query("UPDATE folder42_messages SET media_metadata = substr(media_metadata, 1, instr(media_metadata, '|')) || 'not_downloaded' WHERE media_metadata IS NOT NULL AND instr(media_metadata, '|') > 0")
+    int clearAllMediaReferences();
+
     @Query("SELECT media_metadata FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0 AND media_metadata IS NOT NULL")
     List<String> getMediaMetadataFromSender(long senderId);
 

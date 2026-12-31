@@ -87,3 +87,22 @@ Prefer removing navigation and UI entry points first. Delete implementation clas
 - Keep Private Shield completely isolated from Folder 42: never archive protected text, media, edits, deletions, notifications, or history copies.
 - Apply Android screenshot/copy/export restrictions where technically supported, but treat them as best-effort only. Never promise absolute prevention of capture on a recipient-controlled, rooted, modified, or externally recorded device.
 - Keep Private Shield as a separately scoped project until protocol choice, key directory/prekey delivery, multi-device behavior, backup/recovery, and security review are documented and tested. Do not claim production-grade E2EE before independent review.
+
+
+## Storage accounting and cleanup (2026-12-31)
+
+- The standard Cache Control screen scans Telegram FileLoader media folders and logs. It does not include Folder 42's private attachment copies under `files/folder42_media/`, so this content can increase Android's app-data figure without appearing in the ordinary cache total.
+- Add a Folder 42 storage view showing saved attachment-copy size and Folder 42 database size.
+- Add a targeted cleanup action that waits for in-flight media-copy jobs, removes only Folder 42 attachment copies, and marks their database references as not downloaded. Keep message text, chat entries, edit history, and delete history.
+- Do not silently delete the archive database or perform an app-wide data reset. The Android system's Clear storage / Clear data action is controlled by Android, not by the app.
+- Status: implementation is being added; verify the new APK and actual freed bytes on-device before marking this issue complete.
+
+## Verification status snapshot (2026-12-31)
+
+- Latest successful release APK found in the repository: workflow #171 (commit `6e0bcb0a`). It is a previous intermediate build, not a final release.
+- Native Telegram-style voice transcription button/API path exists in source and has the free-trial quota handling. Build #171 contains a visibility fix, but the behavior still needs verification on the target phone and with ordinary/free accounts.
+- Offline Russian/Ukrainian voice and round-video transcription with a combined model ZIP, checksum validation, one-model-at-a-time loading, and Redmi 6 performance testing is not implemented/verified.
+- Folder 42 has local database persistence, media-copy logic, retention settings, notification controls, manual full-history save, and ordinary-Archive channel checks in source. End-to-end tests for incoming/outgoing attribution, deleted/edited updates, all attachment types, interrupted media copies, cleanup, and long histories are still required.
+- The custom main-screen artwork/header exists in source. Final sharpness, layout on different resolutions, splash duration, and light/dark visual checks still require device verification.
+- Stars/Gifts preservation, removal of unwanted paid/Business/Wallet/ad UI, core messaging regressions, search, contacts, calls, background delivery, and localization require a final regression audit.
+- Private Shield remains a separately scoped future project: protocol selection, threat model, independent security review, key lifecycle, multi-device design, and implementation are not complete.
