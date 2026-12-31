@@ -11743,6 +11743,13 @@
     <string name="Folder42ClearMediaConfirm">This deletes only local attachment copies saved by Folder 42. Message text, conversation entries and edit/delete history remain. Attachments will show as not saved.</string>
     <string name="Folder42StorageCleared">Folder 42 freed %1$s.</string>
     <string name="Folder42ClearMediaFailed">Could not clear Folder 42 media. Please try again.</string>
+    <string name="Folder42BackupCreate">Create backup</string>
+    <string name="Folder42BackupRestore">Restore from backup</string>
+    <string name="Folder42BackupWorking">Processing Folder 42 backup…</string>
+    <string name="Folder42BackupSuccess">Folder 42 backup operation completed.</string>
+    <string name="Folder42BackupFailed">Could not create or restore the Folder 42 backup. Your current archive was not intentionally cleared.</string>
+    <string name="Folder42BackupRestoreConfirmTitle">Restore Folder 42 backup?</string>
+    <string name="Folder42BackupRestoreConfirmMessage">Restoring replaces the current Folder 42 archive with the selected backup, including its messages and saved media. Choose a trusted backup. The current archive is kept if validation or restoration fails.</string>
     <string name="Folder42ArchivedChannelExcluded">Channels in the regular Archive cannot be saved to Folder 42</string>
     <string name="Folder42ConversationFallbackTitle">Conversation %1$s</string>
     <string name="Folder42ChannelSubtitle">Channel · saved events</string>
