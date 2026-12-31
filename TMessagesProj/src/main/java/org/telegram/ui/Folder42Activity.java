@@ -506,8 +506,13 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
             Folder42Database db = Folder42Database.getInstance(appContext);
             for (String archivedId : db.folder42Dao().getAllChatIds()) {
                 if (archivedDialogIds.contains(archivedId)) {
-                    db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(archivedId));
-                    deleteFolder42MediaDirectory(new java.io.File(appContext.getFilesDir(), "folder42_media/" + archivedId));
+                    try {
+                        // Route cleanup through the archive manager so in-flight media
+                        // copies finish before the chat's Folder 42 files are removed.
+                        Folder42ArchiveManager.removeChatFromArchive(Long.parseLong(archivedId));
+                    } catch (NumberFormatException error) {
+                        org.telegram.messenger.FileLog.e(error);
+                    }
                 }
             }
             List<ArchivedChatEntity> result = db.folder42Dao().getChats();
