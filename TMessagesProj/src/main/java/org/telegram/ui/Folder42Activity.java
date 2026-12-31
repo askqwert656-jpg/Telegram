@@ -27,6 +27,7 @@ import com.example.tgarchive.database.ArchivedChatEntity;
 import com.example.tgarchive.database.Folder42Database;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.tgnet.ConnectionsManager;
@@ -378,7 +379,18 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
                 String chatId = String.valueOf(dialogId);
                 String title = "";
                 int chatType = 0;
-                if (dialogId > 0) {
+                boolean secretDialog = DialogObject.isEncryptedDialog(dialogId);
+                if (secretDialog) {
+                    TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(
+                            DialogObject.getEncryptedChatId(dialogId));
+                    if (encryptedChat != null) {
+                        TLRPC.User user = getMessagesController().getUser(encryptedChat.user_id);
+                        if (user != null) {
+                            title = org.telegram.messenger.UserObject.getUserName(user);
+                        }
+                    }
+                    chatType = 3;
+                } else if (dialogId > 0) {
                     TLRPC.User user = getMessagesController().getUser(dialogId);
                     if (user != null) {
                         title = org.telegram.messenger.UserObject.getUserName(user);
@@ -393,12 +405,26 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
                 if (title.isEmpty()) title = LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId);
                 final String savedTitle = title;
                 final int savedType = chatType;
-                loadFullConversationFromServer(dialogId, savedTitle, savedType);
+                if (secretDialog) {
+                    loadFullConversationFromLocal(dialogId, savedTitle, savedType);
+                } else {
+                    loadFullConversationFromServer(dialogId, savedTitle, savedType);
+                }
             }
             fragment.finishFragment();
             return true;
         });
         presentFragment(picker);
+    }
+
+    private void loadFullConversationFromLocal(long dialogId, String chatTitle, int chatType) {
+        // Secret chats have no ordinary messages.getHistory endpoint. Save only the
+        // messages the Telegram client has already decrypted and stored on this device.
+        getMessagesStorage().getFolder42Conversation(dialogId, (messages, incomplete) -> {
+            ArrayList<TLRPC.Message> available = messages == null
+                    ? new ArrayList<>() : new ArrayList<>(messages);
+            finishFullConversationSave(dialogId, chatTitle, chatType, available, incomplete);
+        });
     }
 
     private void loadFullConversationFromServer(long dialogId, String chatTitle, int chatType) {
