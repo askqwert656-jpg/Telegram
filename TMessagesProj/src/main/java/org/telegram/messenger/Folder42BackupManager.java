@@ -519,27 +519,26 @@ public final class Folder42BackupManager {
             return;
         }
         if (source.isDirectory()) {
-            if (!destination.mkdirs() && !destination.isDirectory()) {
-                throw new IOException("Could not create destination directory");
-            }
-            File[] children = source.listFiles();
-            if (children == null) {
-                throw new IOException("Could not read restore directory");
-            }
-            for (File child : children) {
-                moveIfExists(child, new File(destination, child.getName()));
-            }
-            deleteRecursively(source);
+            // The live and staging media folders share the app's files filesystem.
+            // Require an atomic directory rename: a recursive partial copy must never
+            // replace a complete pre-restore archive during rollback.
+            throw new IOException("Could not atomically move Folder 42 media directory");
         } else {
+            File temporary = new File(parent == null ? destination.getParentFile() : parent,
+                    destination.getName() + ".restore_tmp");
+            deleteIfExists(temporary);
             try (InputStream input = new FileInputStream(source);
-                 OutputStream output = new FileOutputStream(destination)) {
+                 FileOutputStream output = new FileOutputStream(temporary)) {
                 copy(input, output, null, null);
                 output.flush();
-                if (output instanceof FileOutputStream) {
-                    ((FileOutputStream) output).getFD().sync();
-                }
+                output.getFD().sync();
+            }
+            if (!temporary.renameTo(destination)) {
+                deleteIfExists(temporary);
+                throw new IOException("Could not finalize restore file copy");
             }
             if (!source.delete()) {
+                // Both complete copies remain on disk; the caller can safely roll back.
                 throw new IOException("Could not finalize restore file move");
             }
         }
