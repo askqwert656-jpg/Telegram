@@ -172,6 +172,13 @@ public final class Folder42ArchiveManager {
         directory.delete();
     }
 
+    /** Folder 42 must not retain conversations that the user moved to Telegram's standard Archive. */
+    private static boolean isInStandardArchive(int account, long dialogId) {
+        if (dialogId == 0) return false;
+        TLRPC.Dialog dialog = MessagesController.getInstance(account).getDialog(dialogId);
+        return dialog != null && dialog.folder_id == 1;
+    }
+
     private static boolean isOwnMessage(TLRPC.Message message, long ownUserId) {
         return message != null && (message.out ||
                 (message.from_id != null && message.from_id.user_id == ownUserId));
@@ -246,6 +253,7 @@ public final class Folder42ArchiveManager {
         final String initialMediaMetadata = mediaType == null ? null : mediaType + "|not_downloaded";
         executor.execute(() -> {
             try {
+                if (isInStandardArchive(account, dialogId)) return;
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 cleanupExpiredMessagesNow(db);
                 final boolean[] changed = {false};
@@ -292,8 +300,11 @@ public final class Folder42ArchiveManager {
         if (message == null) return false;
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
         if (media == null || media.ttl_seconds == 0) return false;
-        return media.photo instanceof TLRPC.TL_photoEmpty ||
-                media.document instanceof TLRPC.TL_documentEmpty;
+        if (media.document != null) {
+            return media.document instanceof TLRPC.TL_documentEmpty;
+        }
+        return media.photo == null || media.photo instanceof TLRPC.TL_photoEmpty ||
+                media.photo.sizes == null || media.photo.sizes.isEmpty();
     }
 
     private static String mediaTaskKey(String chatId, long messageId, int archiveType) {
@@ -520,6 +531,7 @@ public final class Folder42ArchiveManager {
             boolean saved = false;
             ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
             try {
+                if (isInStandardArchive(account, dialogId)) return;
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 List<ArchivedMessageEntity> previousFull = completeHistory
                         ? db.folder42Dao().getFullMessages(chatId) : java.util.Collections.emptyList();
@@ -608,6 +620,7 @@ public final class Folder42ArchiveManager {
         final String safeText = newText == null ? "" : newText;
         final long ownUserId = UserConfig.getInstance(account).clientUserId;
         executor.execute(() -> {
+            if (isInStandardArchive(account, dialogId)) return;
             awaitPendingMedia(chatId, messageId);
             Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
             cleanupExpiredMessagesNow(db);
@@ -815,7 +828,8 @@ public final class Folder42ArchiveManager {
 
     private static void recordDeleteNow(Folder42Database db, int account, long dialogId, String chatTitle,
                                         int chatType, long messageId, long deletedAt) {
-        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) return;
+        if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId) ||
+                isInStandardArchive(account, dialogId)) return;
         String chatId = String.valueOf(dialogId);
         awaitPendingMedia(chatId, messageId);
         cleanupExpiredMessagesNow(db);
