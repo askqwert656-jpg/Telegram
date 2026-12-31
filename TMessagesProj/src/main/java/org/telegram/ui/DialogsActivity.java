@@ -13998,15 +13998,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final boolean darkTheme = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
         final int primaryColor = darkTheme ? Color.rgb(250, 241, 255) : Color.rgb(35, 22, 51);
         final int secondaryColor = darkTheme ? Color.rgb(225, 207, 241) : Color.rgb(99, 78, 125);
-        // A crisp theme-aware gradient replaces the compressed photographic header.
-        // It keeps the red-violet PotuzhnoGram palette without a blurry bitmap on small screens.
+        // Use the prepared PotuzhnoGram artwork instead of a plain pink gradient.
+        // The two panoramas are designed for the corresponding light/dark palettes.
         actionBar.setBackgroundColor(Color.TRANSPARENT);
-        int[] headerColors = darkTheme
-                ? new int[]{0xFF100B20, 0xFF26102F, 0xFF51183F, 0xFF21102D}
-                : new int[]{0xFFF5EEF9, 0xFFF1DDEA, 0xFFF7E2E7, 0xFFF3EAF8};
-        GradientDrawable headerDrawable = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, headerColors);
-        headerDrawable.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        int headerImageRes = darkTheme
+                ? R.drawable.potuzhnogram_header_dark
+                : R.drawable.potuzhnogram_header_light;
+        Drawable headerDrawable = actionBar.getContext().getResources().getDrawable(headerImageRes);
+        if (headerDrawable instanceof BitmapDrawable) {
+            BitmapDrawable bitmapDrawable = (BitmapDrawable) headerDrawable;
+            bitmapDrawable.setGravity(Gravity.FILL);
+            bitmapDrawable.setFilterBitmap(true);
+            bitmapDrawable.setDither(true);
+        }
         actionBar.setBackground(headerDrawable);
         actionBar.setTitleColor(primaryColor);
         actionBar.setItemsColor(primaryColor, false);
