@@ -11695,6 +11695,8 @@
     <string name="Folder42DeleteFromCopy">Remove from copy</string>
     <string name="Folder42Close">Close</string>
     <string name="Folder42OpenAttachment">Open attachment</string>
+    <string name="Folder42PlayVideo">Play video</string>
+    <string name="Folder42VideoFallback">Could not play this video here. Opening it in another player.</string>
     <string name="Folder42MessageDossier">Message details</string>
     <string name="Folder42DeleteFromArchive">Remove from archive</string>
     <string name="Folder42DeleteRecordTitle">Delete this record?</string>

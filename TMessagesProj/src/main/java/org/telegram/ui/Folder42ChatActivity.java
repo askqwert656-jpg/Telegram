@@ -12,6 +12,7 @@ import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.AudioManager;
+import android.graphics.Color;
 import android.app.AlertDialog;
 import android.view.Gravity;
 import android.view.View;
@@ -21,6 +22,8 @@ import android.widget.LinearLayout;
 import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.VideoView;
+import android.widget.MediaController;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -258,6 +261,79 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             return BitmapFactory.decodeFile(path, options);
         } catch (OutOfMemoryError error) {
             return null;
+        }
+    }
+
+    private boolean isVideoMedia(String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(java.util.Locale.US);
+        return lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
+                lower.endsWith(".webm") || lower.endsWith(".mov") ||
+                lower.endsWith(".3gp") || lower.endsWith(".m4v");
+    }
+
+    private boolean canPlayInlineVideo(String path) {
+        if (path == null) return false;
+        String lower = path.toLowerCase(java.util.Locale.US);
+        // Android's built-in VideoView handles these common container formats
+        // on a much wider range of devices than arbitrary desktop formats.
+        return lower.endsWith(".mp4") || lower.endsWith(".3gp") ||
+                lower.endsWith(".webm") || lower.endsWith(".m4v");
+    }
+
+    private void openArchivedMediaSmart(Context context, String path) {
+        if (context == null || path == null) return;
+        if (isVideoMedia(path)) {
+            if (canPlayInlineVideo(path)) {
+                openArchivedVideo(context, path);
+            } else {
+                openArchivedMedia(context, path);
+            }
+        } else {
+            openArchivedMedia(context, path);
+        }
+    }
+
+    private void openArchivedVideo(Context context, String path) {
+        if (context == null || path == null || !new File(path).isFile()) return;
+
+        VideoView videoView = new VideoView(context);
+        videoView.setBackgroundColor(Color.BLACK);
+        videoView.setVideoPath(path);
+        MediaController controls = new MediaController(context);
+        controls.setAnchorView(videoView);
+        videoView.setMediaController(controls);
+
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle(LocaleController.getString("Folder42PlayVideo", R.string.Folder42PlayVideo))
+                .setView(videoView)
+                .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null)
+                .create();
+        videoView.setOnPreparedListener(player -> {
+            player.setOnVideoSizeChangedListener((mp, width, height) -> {
+                videoView.setOnPreparedListener(null);
+            });
+            videoView.start();
+        });
+        videoView.setOnCompletionListener(player -> videoView.seekTo(0));
+        videoView.setOnErrorListener((player, what, extra) -> {
+            if (dialog.isShowing()) dialog.dismiss();
+            android.widget.Toast.makeText(context,
+                    LocaleController.getString("Folder42VideoFallback", R.string.Folder42VideoFallback),
+                    android.widget.Toast.LENGTH_SHORT).show();
+            openArchivedMedia(context, path);
+            return true;
+        });
+        dialog.setOnDismissListener(ignored -> {
+            try {
+                videoView.stopPlayback();
+            } catch (Exception error) {
+                FileLog.e(error);
+            }
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(300));
         }
     }
 
@@ -517,7 +593,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                             .setNegativeButton(LocaleController.getString("Folder42DeleteFromCopy", R.string.Folder42DeleteFromCopy), (d, which) -> deleteArchivedMessage(message))
                             .setPositiveButton(LocaleController.getString("Folder42Close", R.string.Folder42Close), null);
                     if (mediaPath != null) {
-                        dialog.setNeutralButton(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment), (d, which) -> openArchivedMedia(context, mediaPath));
+                        dialog.setNeutralButton(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment), (d, which) -> openArchivedMediaSmart(context, mediaPath));
                     }
                     dialog.show();
                     return;
@@ -596,15 +672,32 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             body.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             bubble.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+            FrameLayout previewContainer = new FrameLayout(parent.getContext());
+            previewContainer.setVisibility(View.GONE);
+            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(180));
+            previewParams.bottomMargin = AndroidUtilities.dp(4);
+            bubble.addView(previewContainer, previewParams);
+
             ImageView preview = new ImageView(parent.getContext());
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            preview.setAdjustViewBounds(true);
-            preview.setMaxHeight(AndroidUtilities.dp(220));
-            preview.setVisibility(View.GONE);
-            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, AndroidUtilities.dp(180));
-            previewParams.bottomMargin = AndroidUtilities.dp(4);
-            bubble.addView(preview, previewParams);
+            preview.setAdjustViewBounds(false);
+            previewContainer.addView(preview, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TextView videoPlayOverlay = new TextView(parent.getContext());
+            videoPlayOverlay.setText("▶");
+            videoPlayOverlay.setTextSize(28);
+            videoPlayOverlay.setTextColor(Color.WHITE);
+            videoPlayOverlay.setGravity(Gravity.CENTER);
+            GradientDrawable playBackground = new GradientDrawable();
+            playBackground.setShape(GradientDrawable.OVAL);
+            playBackground.setColor(0x99000000);
+            videoPlayOverlay.setBackground(playBackground);
+            FrameLayout.LayoutParams videoOverlayParams = new FrameLayout.LayoutParams(
+                    AndroidUtilities.dp(58), AndroidUtilities.dp(58), Gravity.CENTER);
+            previewContainer.addView(videoPlayOverlay, videoOverlayParams);
+            videoPlayOverlay.setVisibility(View.GONE);
 
             LinearLayout audioControls = new LinearLayout(parent.getContext());
             audioControls.setOrientation(LinearLayout.HORIZONTAL);
@@ -656,8 +749,8 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             bubble.addView(meta, metaParams);
 
             row.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new MessageHolder(row, bubble, body, preview, audioControls,
-                    audioPlayButton, audioSeek, audioDuration, media, meta);
+            return new MessageHolder(row, bubble, body, previewContainer, preview, videoPlayOverlay,
+                    audioControls, audioPlayButton, audioSeek, audioDuration, media, meta);
         }
 
         @Override
@@ -671,8 +764,19 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             String mediaPath = getArchivedMediaPath(message.mediaMetadata);
             holder.preview.setImageDrawable(null);
             holder.preview.setTag(mediaPath);
-            if (mediaPath != null && (mediaPath.matches("(?i).*\\.(jpg|jpeg|png|webp|gif|mp4|mkv|webm|mov)$"))) {
-                holder.preview.setVisibility(View.VISIBLE);
+            holder.previewContainer.setTag(mediaPath);
+            holder.videoPlayOverlay.setVisibility(isVideoMedia(mediaPath) ? View.VISIBLE : View.GONE);
+            holder.previewContainer.setOnClickListener(null);
+            if (mediaPath != null && (mediaPath.matches("(?i).*\\.(jpg|jpeg|png|webp|gif|mp4|mkv|webm|mov|3gp|m4v)$"))) {
+                holder.previewContainer.setVisibility(View.VISIBLE);
+                holder.previewContainer.setContentDescription(LocaleController.getString(
+                        isVideoMedia(mediaPath) ? "Folder42PlayVideo" : "Folder42OpenAttachment",
+                        isVideoMedia(mediaPath) ? R.string.Folder42PlayVideo : R.string.Folder42OpenAttachment));
+                holder.previewContainer.setOnClickListener(v -> {
+                    if (mediaPath.equals(holder.previewContainer.getTag())) {
+                        openArchivedMediaSmart(getParentActivity(), mediaPath);
+                    }
+                });
                 try {
                     databaseExecutor.execute(() -> {
                         Bitmap bitmap = decodeArchivedPreview(mediaPath);
@@ -681,7 +785,8 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                                 if (bitmap != null) {
                                     holder.preview.setImageBitmap(bitmap);
                                 } else {
-                                    holder.preview.setVisibility(View.GONE);
+                                    holder.previewContainer.setVisibility(View.GONE);
+                                    holder.previewContainer.setOnClickListener(null);
                                 }
                             } else if (bitmap != null) {
                                 bitmap.recycle();
@@ -689,10 +794,12 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                         });
                     });
                 } catch (Exception ignored) {
-                    holder.preview.setVisibility(View.GONE);
+                    holder.previewContainer.setVisibility(View.GONE);
+                    holder.previewContainer.setOnClickListener(null);
                 }
             } else {
-                holder.preview.setVisibility(View.GONE);
+                holder.previewContainer.setVisibility(View.GONE);
+                holder.previewContainer.setOnClickListener(null);
             }
             boolean audioMedia = mediaPath != null && isAudioMedia(mediaPath);
             holder.audioControls.setVisibility(audioMedia ? View.VISIBLE : View.GONE);
@@ -747,7 +854,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                 if (mediaPath != null) {
                     holder.media.setText(LocaleController.getString("Folder42OpenAttachment", R.string.Folder42OpenAttachment));
                     holder.media.setVisibility(View.VISIBLE);
-                    holder.media.setOnClickListener(v -> openArchivedMedia(getParentActivity(), mediaPath));
+                    holder.media.setOnClickListener(v -> openArchivedMediaSmart(getParentActivity(), mediaPath));
                 } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
                     holder.media.setText(LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded));
                     holder.media.setVisibility(View.VISIBLE);
@@ -813,21 +920,26 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         final LinearLayout row;
         final LinearLayout bubble;
         final TextView body;
+        final FrameLayout previewContainer;
         final ImageView preview;
+        final TextView videoPlayOverlay;
         final LinearLayout audioControls;
         final TextView audioPlayButton;
         final SeekBar audioSeek;
         final TextView audioDuration;
         final TextView media;
         final TextView meta;
-        MessageHolder(View itemView, LinearLayout bubble, TextView body, ImageView preview,
-                      LinearLayout audioControls, TextView audioPlayButton, SeekBar audioSeek,
-                      TextView audioDuration, TextView media, TextView meta) {
+        MessageHolder(View itemView, LinearLayout bubble, TextView body, FrameLayout previewContainer,
+                      ImageView preview, TextView videoPlayOverlay, LinearLayout audioControls,
+                      TextView audioPlayButton, SeekBar audioSeek, TextView audioDuration,
+                      TextView media, TextView meta) {
             super(itemView);
             this.row = (LinearLayout) itemView;
             this.bubble = bubble;
             this.body = body;
+            this.previewContainer = previewContainer;
             this.preview = preview;
+            this.videoPlayOverlay = videoPlayOverlay;
             this.audioControls = audioControls;
             this.audioPlayButton = audioPlayButton;
             this.audioSeek = audioSeek;

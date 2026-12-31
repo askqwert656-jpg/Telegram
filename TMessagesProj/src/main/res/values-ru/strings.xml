@@ -279,6 +279,8 @@
     <string name="Folder42DeleteFromCopy">Удалить из копии</string>
     <string name="Folder42Close">Закрыть</string>
     <string name="Folder42OpenAttachment">Открыть вложение</string>
+    <string name="Folder42PlayVideo">Воспроизвести видео</string>
+    <string name="Folder42VideoFallback">Не удалось воспроизвести видео здесь. Открываю во внешнем плеере.</string>
     <string name="Folder42MessageDossier">Досье сообщения</string>
     <string name="Folder42DeleteFromArchive">Удалить из архива</string>
     <string name="Folder42DeleteRecordTitle">Удалить запись?</string>
