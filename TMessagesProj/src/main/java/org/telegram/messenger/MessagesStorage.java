@@ -12126,7 +12126,7 @@ public class MessagesStorage extends BaseController {
         for (TLRPC.Message message : messages) {
             if (message == null || message.id <= 0) continue;
             long dialogId = MessageObject.getDialogId(message);
-            if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) continue;
+            if (dialogId == 0) continue;
             // putMessagesInternal also receives public-chat search results and previews.
             // Only archive baselines for dialogs that exist in the real dialog list.
             if (!isFolder42DialogTracked(dialogId)) continue;
@@ -12144,7 +12144,15 @@ public class MessagesStorage extends BaseController {
                     : (dialogId > 0 ? dialogId : 0));
             String title = "";
             int chatType = 0;
-            if (dialogId > 0) {
+            if (DialogObject.isEncryptedDialog(dialogId)) {
+                TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(
+                        DialogObject.getEncryptedChatId(dialogId));
+                if (encryptedChat != null) {
+                    TLRPC.User user = getMessagesController().getUser(encryptedChat.user_id);
+                    if (user != null) title = UserObject.getUserName(user);
+                }
+                chatType = 3;
+            } else if (dialogId > 0) {
                 TLRPC.User user = getMessagesController().getUser(dialogId);
                 if (user != null) title = UserObject.getUserName(user);
             } else {
@@ -14945,15 +14953,22 @@ public class MessagesStorage extends BaseController {
                             }
                             data.reuse();
                         }
-                        boolean encryptedDialog = DialogObject.isEncryptedDialog(did);
-                        if (!encryptedDialog && did != currentUser) {
+                        if (did != currentUser) {
                             // Capture a baseline before local file cleanup as well. This is
                             // important for messages that disappear automatically after a TTL.
                             if (trackedFolder42Dialog && !archivedFolder42Dialog) {
                                 String archiveTitle = "";
                                 int archiveChatType = 0;
                                 long senderId = 0;
-                                if (did > 0) {
+                                if (DialogObject.isEncryptedDialog(did)) {
+                                    TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(
+                                            DialogObject.getEncryptedChatId(did));
+                                    if (encryptedChat != null) {
+                                        TLRPC.User user = getMessagesController().getUser(encryptedChat.user_id);
+                                        if (user != null) archiveTitle = UserObject.getUserName(user);
+                                    }
+                                    archiveChatType = 3;
+                                } else if (did > 0) {
                                     TLRPC.User user = getMessagesController().getUser(did);
                                     if (user != null) archiveTitle = UserObject.getUserName(user);
                                 } else {
