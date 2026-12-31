@@ -8,6 +8,8 @@ import com.example.tgarchive.database.Folder42Database;
 import com.example.tgarchive.database.MessageEditEntity;
 
 import org.telegram.tgnet.TLRPC;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -31,6 +33,10 @@ public final class Folder42ArchiveManager {
     private static int activeMediaTasks;
     private static final String PREFS = "folder42_archive_settings";
     private static final String KEY_RETENTION_DAYS = "retention_days";
+    private static final String PENDING_DELETE_PREFS = "folder42_pending_delete_events";
+    private static final String KEY_PENDING_DELETE_EVENTS = "events";
+    private static final Object pendingDeleteLock = new Object();
+    private static boolean pendingDeleteReplayScheduled;
 
     private Folder42ArchiveManager() {
     }
@@ -626,6 +632,129 @@ public final class Folder42ArchiveManager {
     public static void recordDelete(long dialogId, String chatTitle, int chatType,
                                     long messageId, long deletedAt) {
         recordDeleteForAccount(UserConfig.selectedAccount, dialogId, chatTitle, chatType, messageId, deletedAt);
+    }
+
+    /**
+     * FCM delete events are journaled synchronously before asynchronous DB work starts.
+     * If Android kills the process after the push callback returns, the event can be
+     * replayed on the next application initialization.
+     */
+    public static void recordDeleteForAccountDurable(int account, long dialogId, String chatTitle,
+                                                     int chatType, long messageId, long deletedAt) {
+        if (dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) return;
+        long eventTime = deletedAt > 0 ? deletedAt : System.currentTimeMillis();
+        String eventId = account + ":" + dialogId + ":" + messageId + ":" + eventTime;
+        persistPendingDeleteEvent(eventId, account, dialogId, chatTitle, chatType, messageId, eventTime);
+        executor.execute(() -> processPendingDeleteEventNow(eventId, account, dialogId,
+                chatTitle, chatType, messageId, eventTime));
+    }
+
+    private static void persistPendingDeleteEvent(String eventId, int account, long dialogId,
+                                                  String chatTitle, int chatType,
+                                                  long messageId, long eventTime) {
+        android.content.Context context = ApplicationLoader.applicationContext;
+        if (context == null) return;
+        synchronized (pendingDeleteLock) {
+            try {
+                android.content.SharedPreferences preferences = context.getSharedPreferences(
+                        PENDING_DELETE_PREFS, android.content.Context.MODE_PRIVATE);
+                JSONArray pending = new JSONArray(preferences.getString(KEY_PENDING_DELETE_EVENTS, "[]"));
+                for (int i = 0; i < pending.length(); i++) {
+                    JSONObject item = pending.optJSONObject(i);
+                    if (item != null && eventId.equals(item.optString("event_id"))) {
+                        return;
+                    }
+                }
+                JSONObject item = new JSONObject();
+                item.put("event_id", eventId);
+                item.put("account", account);
+                item.put("dialog_id", dialogId);
+                item.put("chat_title", chatTitle == null ? "" : chatTitle);
+                item.put("chat_type", chatType);
+                item.put("message_id", messageId);
+                item.put("event_time", eventTime);
+                pending.put(item);
+                if (!preferences.edit().putString(KEY_PENDING_DELETE_EVENTS, pending.toString()).commit()) {
+                    FileLog.e("Folder 42 could not persist pending delete event");
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        }
+    }
+
+    private static void processPendingDeleteEventNow(String eventId, int account, long dialogId,
+                                                     String chatTitle, int chatType,
+                                                     long messageId, long eventTime) {
+        try {
+            Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
+            recordDeleteNow(db, account, dialogId, chatTitle, chatType, messageId, eventTime);
+            removePendingDeleteEvent(eventId);
+        } catch (Throwable error) {
+            // Keep the journal entry for the next process start if storage failed.
+            FileLog.e(error);
+        }
+    }
+
+    private static void removePendingDeleteEvent(String eventId) {
+        android.content.Context context = ApplicationLoader.applicationContext;
+        if (context == null || TextUtils.isEmpty(eventId)) return;
+        synchronized (pendingDeleteLock) {
+            try {
+                android.content.SharedPreferences preferences = context.getSharedPreferences(
+                        PENDING_DELETE_PREFS, android.content.Context.MODE_PRIVATE);
+                JSONArray old = new JSONArray(preferences.getString(KEY_PENDING_DELETE_EVENTS, "[]"));
+                JSONArray remaining = new JSONArray();
+                for (int i = 0; i < old.length(); i++) {
+                    JSONObject item = old.optJSONObject(i);
+                    if (item != null && !eventId.equals(item.optString("event_id"))) {
+                        remaining.put(item);
+                    }
+                }
+                preferences.edit().putString(KEY_PENDING_DELETE_EVENTS, remaining.toString()).commit();
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        }
+    }
+
+    /** Replay push delete events that were journaled before a previous process stopped. */
+    public static void replayPendingDeleteEvents() {
+        if (ApplicationLoader.applicationContext == null) return;
+        synchronized (pendingDeleteLock) {
+            if (pendingDeleteReplayScheduled) return;
+            pendingDeleteReplayScheduled = true;
+        }
+        executor.execute(() -> {
+            try {
+                JSONArray pending;
+                synchronized (pendingDeleteLock) {
+                    android.content.SharedPreferences preferences = ApplicationLoader.applicationContext
+                            .getSharedPreferences(PENDING_DELETE_PREFS, android.content.Context.MODE_PRIVATE);
+                    pending = new JSONArray(preferences.getString(KEY_PENDING_DELETE_EVENTS, "[]"));
+                }
+                for (int i = 0; i < pending.length(); i++) {
+                    JSONObject item = pending.optJSONObject(i);
+                    if (item == null) continue;
+                    String eventId = item.optString("event_id");
+                    int account = item.optInt("account", UserConfig.selectedAccount);
+                    long dialogId = item.optLong("dialog_id");
+                    String chatTitle = item.optString("chat_title", "");
+                    int chatType = item.optInt("chat_type");
+                    long messageId = item.optLong("message_id");
+                    long eventTime = item.optLong("event_time", System.currentTimeMillis());
+                    if (TextUtils.isEmpty(eventId) || dialogId == 0 || messageId == 0) continue;
+                    processPendingDeleteEventNow(eventId, account, dialogId, chatTitle,
+                            chatType, messageId, eventTime);
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            } finally {
+                synchronized (pendingDeleteLock) {
+                    pendingDeleteReplayScheduled = false;
+                }
+            }
+        });
     }
 
     public static void recordDeleteForAccount(int account, long dialogId, String chatTitle,

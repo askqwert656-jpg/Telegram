@@ -429,7 +429,7 @@ public class PushListenerController {
                                 if (MessagesStorage.getInstance(currentAccount).isFolder42DialogInStandardArchive(folder42DialogId)) {
                                     Folder42ArchiveManager.removeChatFromArchive(folder42DialogId);
                                 } else {
-                                    Folder42ArchiveManager.recordDeleteForAccount(currentAccount, folder42DialogId,
+                                    Folder42ArchiveManager.recordDeleteForAccountDurable(currentAccount, folder42DialogId,
                                             null, 0, deletedMessageId, System.currentTimeMillis());
                                 }
                             }
