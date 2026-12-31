@@ -425,7 +425,12 @@ public class PushListenerController {
                             for (int a = 0; a < messagesArgs.length; a++) {
                                 int deletedMessageId = Utilities.parseInt(messagesArgs[a]);
                                 ids.add(deletedMessageId);
-                                Folder42ArchiveManager.recordDeleteByMessageId(deletedMessageId, channel_id, null, channel_id != 0 ? 1 : 0);
+                                long folder42DialogId = channel_id != 0 ? -((long) channel_id) : dialogId;
+                                if (MessagesStorage.getInstance(currentAccount).isFolder42DialogInStandardArchive(folder42DialogId)) {
+                                    Folder42ArchiveManager.removeChatFromArchive(folder42DialogId);
+                                } else {
+                                    Folder42ArchiveManager.recordDeleteByMessageId(deletedMessageId, channel_id, null, channel_id != 0 ? 1 : 0);
+                                }
                             }
                             deletedMessages.put(-channel_id, ids);
                             NotificationsController.getInstance(currentAccount).removeDeletedMessagesFromNotifications(deletedMessages, false);

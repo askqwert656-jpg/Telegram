@@ -367,6 +367,14 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
             for (MessagesStorage.TopicKey key : selected) {
                 long dialogId = key.dialogId;
                 if (dialogId == 0) continue;
+                if (isInStandardArchive(dialogId)) {
+                    Folder42ArchiveManager.removeChatFromArchive(dialogId);
+                    Context parent = getParentActivity();
+                    if (parent != null) {
+                        Toast.makeText(parent, LocaleController.getString("Folder42ArchivedChannelExcluded", R.string.Folder42ArchivedChannelExcluded), Toast.LENGTH_SHORT).show();
+                    }
+                    continue;
+                }
                 String chatId = String.valueOf(dialogId);
                 String title = "";
                 int chatType = 0;
@@ -378,14 +386,6 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
                 } else {
                     TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
                     if (chat != null) {
-                        if (chat.broadcast && isInStandardArchive(dialogId)) {
-                            Folder42ArchiveManager.removeChatFromArchive(dialogId);
-                            Context parent = getParentActivity();
-                            if (parent != null) {
-                                Toast.makeText(parent, LocaleController.getString("Folder42ArchivedChannelExcluded", R.string.Folder42ArchivedChannelExcluded), Toast.LENGTH_SHORT).show();
-                            }
-                            continue;
-                        }
                         title = chat.title;
                         chatType = chat.broadcast ? 2 : 1;
                     }
@@ -458,7 +458,7 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
 
     private void finishFullConversationSave(long dialogId, String chatTitle, int chatType,
                                            ArrayList<TLRPC.Message> messages, boolean incomplete) {
-        if (chatType == 2 && isInStandardArchive(dialogId)) {
+        if (isInStandardArchive(dialogId)) {
             Folder42ArchiveManager.removeChatFromArchive(dialogId);
             Context parent = getParentActivity();
             if (parent != null) {
@@ -482,23 +482,32 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
     private void loadChats() {
         Context parent = getParentActivity();
         if (parent != null) Folder42ArchiveManager.cleanupExpiredMessages(parent);
-        final java.util.HashSet<String> archivedChannelIds = new java.util.HashSet<>();
+
+        // Folder 42 must exclude every dialog in Telegram's standard Archive,
+        // not only broadcast channels. Keep the list in memory while database
+        // cleanup runs on the archive screen's worker.
+        final java.util.HashSet<String> archivedDialogIds = new java.util.HashSet<>();
         ArrayList<TLRPC.Dialog> archivedDialogs = getMessagesController().getDialogs(1);
         if (archivedDialogs != null) {
             for (TLRPC.Dialog dialog : archivedDialogs) {
-                if (dialog == null || dialog.id >= 0) continue;
-                TLRPC.Chat chat = getMessagesController().getChat(-dialog.id);
-                if (chat != null && chat.broadcast) archivedChannelIds.add(String.valueOf(dialog.id));
+                if (dialog != null) archivedDialogIds.add(String.valueOf(dialog.id));
             }
         }
+        for (int i = 0; i < getMessagesController().dialogs_dict.size(); i++) {
+            TLRPC.Dialog dialog = getMessagesController().dialogs_dict.valueAt(i);
+            if (dialog != null && dialog.folder_id == 1) {
+                archivedDialogIds.add(String.valueOf(dialog.id));
+            }
+        }
+
         final Context appContext = parent == null ? null : parent.getApplicationContext();
         databaseExecutor.execute(() -> {
             if (appContext == null) return;
             Folder42Database db = Folder42Database.getInstance(appContext);
-            for (String channelId : db.folder42Dao().getChannelChatIds()) {
-                if (archivedChannelIds.contains(channelId)) {
-                    db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(channelId));
-                    deleteFolder42MediaDirectory(new java.io.File(appContext.getFilesDir(), "folder42_media/" + channelId));
+            for (String archivedId : db.folder42Dao().getAllChatIds()) {
+                if (archivedDialogIds.contains(archivedId)) {
+                    db.runInTransaction(() -> db.folder42Dao().removeChatAndMessages(archivedId));
+                    deleteFolder42MediaDirectory(new java.io.File(appContext.getFilesDir(), "folder42_media/" + archivedId));
                 }
             }
             List<ArchivedChatEntity> result = db.folder42Dao().getChats();

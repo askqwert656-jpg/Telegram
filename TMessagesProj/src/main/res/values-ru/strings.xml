@@ -338,7 +338,7 @@
     <string name="Folder42BackupFailed">Не удалось создать или восстановить копию Папки № 42. Текущий архив не очищался намеренно.</string>
     <string name="Folder42BackupRestoreConfirmTitle">Восстановить Папку № 42?</string>
     <string name="Folder42BackupRestoreConfirmMessage">Восстановление заменит текущую Папку № 42 содержимым выбранной копии, включая сообщения и сохранённые медиа. Выбирай только доверенную копию. При ошибке проверки или восстановления текущий архив будет возвращён.</string>
-    <string name="Folder42ArchivedChannelExcluded">Каналы из обычного Архива нельзя сохранять в Папку № 42</string>
+    <string name="Folder42ArchivedChannelExcluded">Чаты из обычного Архива нельзя сохранять в Папку № 42</string>
     <string name="Folder42ConversationFallbackTitle">Переписка %1$s</string>
     <string name="Folder42ChannelSubtitle">Канал · сохранённые события</string>
     <string name="Folder42GroupSubtitle">Группа · сохранённые события</string>

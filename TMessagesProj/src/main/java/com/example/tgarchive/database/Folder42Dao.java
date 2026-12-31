@@ -29,6 +29,9 @@ public interface Folder42Dao {
     @Query("SELECT chat_id FROM folder42_chats WHERE chat_type = 2")
     List<String> getChannelChatIds();
 
+    @Query("SELECT chat_id FROM folder42_chats")
+    List<String> getAllChatIds();
+
     @Query("SELECT * FROM folder42_chats WHERE chat_id = :chatId LIMIT 1")
     ArchivedChatEntity getChat(String chatId);
 
