@@ -120,3 +120,13 @@ Use AyuGram as a feature benchmark, not as code to copy blindly. Prioritize user
 - Improve database import/export, storage visibility and recovery messaging through real-device tests.
 
 Do not spoof Premium, bypass Telegram server checks, or silently change account/session behavior. Treat ghost mode and other behavior that suppresses Telegram protocol updates as a separate security and compatibility review because AyuGram's own documentation identifies some of these features as developer-ToS-breaking. Do not add third-party plugin execution until a sandbox, permission model and update trust chain are designed and reviewed.
+
+
+## Self-destructing and one-time media in Folder 42 (2026-12-31)
+
+- Keep all Telegram notifications and warnings enabled. Folder 42 must not suppress, spoof, or hide notifications or protocol-visible notices.
+- Ordinary cloud-chat messages with a self-destruct timer may be copied automatically only when the user explicitly enables a dedicated Folder 42 setting. Preserve the original message and Telegram timer; do not alter delivery, read, or expiry behavior. Clearly explain the local-copy behavior in the setting.
+- One-time-view photos/videos and other view-once media must not be captured through hidden interception or silently copied in the background. Offer an explicit «Сохранить в Папку № 42» action with a clear confirmation before viewing/saving.
+- Telegram Secret Chats remain end-to-end encrypted and device-specific. Keep their content out of ordinary Folder 42 ingestion and backups. Any supported save flow must be explicitly user-initiated, clearly confirmed, and stored in a separate encrypted local vault with no default cloud sync or inclusion in the existing unencrypted ZIP backup.
+- Do not disable Telegram's notifications, warnings, or sender-visible behavior. Do not describe this as invisible or stealth capture.
+- Status: approved product behavior; implementation and security review are pending. Validate media lifecycle, encrypted storage, deletion, backup isolation, and notification behavior before release.
