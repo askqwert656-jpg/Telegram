@@ -1233,7 +1233,7 @@ public class FileLoader extends BaseController {
         if (message instanceof TLRPC.TL_messageService) {
             if (message.action.photo != null) {
                 ArrayList<TLRPC.PhotoSize> sizes = message.action.photo.sizes;
-                if (sizes.size() > 0) {
+                if (sizes != null && !sizes.isEmpty()) {
                     TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize());
                     if (sizeFull != null) {
                         return getAttachFileName(sizeFull);
@@ -1244,8 +1244,9 @@ public class FileLoader extends BaseController {
             if (MessageObject.getMedia(message) instanceof TLRPC.TL_messageMediaDocument) {
                 return getAttachFileName(MessageObject.getMedia(message).document);
             } else if (MessageObject.getMedia(message) instanceof TLRPC.TL_messageMediaPhoto) {
-                ArrayList<TLRPC.PhotoSize> sizes = MessageObject.getMedia(message).photo.sizes;
-                if (sizes.size() > 0) {
+                TLRPC.Photo photo = MessageObject.getMedia(message).photo;
+                ArrayList<TLRPC.PhotoSize> sizes = photo != null ? photo.sizes : null;
+                if (sizes != null && !sizes.isEmpty()) {
                     TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
                     if (sizeFull != null) {
                         return getAttachFileName(sizeFull);
@@ -1256,7 +1257,7 @@ public class FileLoader extends BaseController {
                     return getAttachFileName(MessageObject.getMedia(message).webpage.document);
                 } else if (MessageObject.getMedia(message).webpage.photo != null) {
                     ArrayList<TLRPC.PhotoSize> sizes = MessageObject.getMedia(message).webpage.photo.sizes;
-                    if (sizes.size() > 0) {
+                    if (sizes != null && !sizes.isEmpty()) {
                         TLRPC.PhotoSize sizeFull = getClosestPhotoSizeWithSize(sizes, AndroidUtilities.getPhotoSize());
                         if (sizeFull != null) {
                             return getAttachFileName(sizeFull);
