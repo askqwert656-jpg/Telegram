@@ -213,7 +213,7 @@ public final class Folder42BackupManager {
                 if (input == null) {
                     throw new IOException("Could not open selected backup");
                 }
-                copy(input, output, null, null);
+                copy(input, output, null, new long[]{MAX_UNCOMPRESSED_BYTES});
             }
 
             deleteRecursively(stage);
@@ -347,7 +347,8 @@ public final class Folder42BackupManager {
         byte[] header = new byte[16];
         try (InputStream input = new FileInputStream(databaseFile)) {
             if (input.read(header) != header.length ||
-                    !"SQLite format 3\u0000".equals(new String(header, "UTF-8"))) {
+                    !"SQLite format 3".equals(new String(header, 0, 15, "US-ASCII")) ||
+                    header[15] != 0) {
                 throw new IOException("Backup database is invalid");
             }
         }
@@ -422,7 +423,8 @@ public final class Folder42BackupManager {
         }
 
         Folder42Database.closeInstance();
-        boolean swapped = false;
+        boolean newDatabaseInstalled = false;
+        boolean newMediaInstalled = false;
         try {
             moveIfExists(currentDatabase, new File(previousDatabaseDirectory, DATABASE_NAME));
             moveIfExists(new File(currentDatabase.getAbsolutePath() + "-wal"),
@@ -432,14 +434,19 @@ public final class Folder42BackupManager {
             moveIfExists(currentMedia, previousMedia);
 
             moveRequired(stagedDatabase, currentDatabase);
+            newDatabaseInstalled = true;
             moveIfExists(new File(stagedDatabase.getAbsolutePath() + "-wal"),
                     new File(currentDatabase.getAbsolutePath() + "-wal"));
             moveIfExists(new File(stagedDatabase.getAbsolutePath() + "-shm"),
                     new File(currentDatabase.getAbsolutePath() + "-shm"));
             if (stagedMedia.exists()) {
                 moveRequired(stagedMedia, currentMedia);
-            } else if (!currentMedia.mkdirs() && !currentMedia.isDirectory()) {
-                throw new IOException("Could not create media directory");
+                newMediaInstalled = true;
+            } else {
+                if (!currentMedia.mkdirs() && !currentMedia.isDirectory()) {
+                    throw new IOException("Could not create media directory");
+                }
+                newMediaInstalled = true;
             }
 
             Folder42Database restored = Folder42Database.getInstance(context);
@@ -452,27 +459,31 @@ public final class Folder42BackupManager {
             } finally {
                 integrity.close();
             }
-            swapped = true;
-        } finally {
-            if (!swapped) {
-                Folder42Database.closeInstance();
+        } catch (Throwable error) {
+            Folder42Database.closeInstance();
+            if (newMediaInstalled) {
                 deleteRecursively(currentMedia);
-                deleteIfExists(currentDatabase);
-                deleteIfExists(new File(currentDatabase.getAbsolutePath() + "-wal"));
-                deleteIfExists(new File(currentDatabase.getAbsolutePath() + "-shm"));
-                moveIfExists(new File(previousDatabaseDirectory, DATABASE_NAME), currentDatabase);
-                moveIfExists(new File(previousDatabaseDirectory, DATABASE_NAME + "-wal"),
-                        new File(currentDatabase.getAbsolutePath() + "-wal"));
-                moveIfExists(new File(previousDatabaseDirectory, DATABASE_NAME + "-shm"),
-                        new File(currentDatabase.getAbsolutePath() + "-shm"));
-                moveIfExists(previousMedia, currentMedia);
-                Folder42Database.getInstance(context);
             }
+            if (newDatabaseInstalled) {
+                deleteIfExists(currentDatabase);
+            }
+
+            File oldDatabase = new File(previousDatabaseDirectory, DATABASE_NAME);
+            File oldWal = new File(previousDatabaseDirectory, DATABASE_NAME + "-wal");
+            File oldShm = new File(previousDatabaseDirectory, DATABASE_NAME + "-shm");
+            if (oldDatabase.exists()) moveIfExists(oldDatabase, currentDatabase);
+            if (oldWal.exists()) moveIfExists(oldWal, new File(currentDatabase.getAbsolutePath() + "-wal"));
+            if (oldShm.exists()) moveIfExists(oldShm, new File(currentDatabase.getAbsolutePath() + "-shm"));
+            if (previousMedia.exists()) {
+                deleteRecursively(currentMedia);
+                moveIfExists(previousMedia, currentMedia);
+            }
+            Folder42Database.getInstance(context);
+            if (error instanceof Exception) throw (Exception) error;
+            throw new IOException("Folder 42 restore failed", error);
         }
 
-        if (swapped) {
-            deleteRecursively(previous);
-        }
+        deleteRecursively(previous);
     }
 
     private static void moveRequired(File source, File destination) throws IOException {
