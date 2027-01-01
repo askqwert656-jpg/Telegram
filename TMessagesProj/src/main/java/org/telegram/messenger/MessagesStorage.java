@@ -12215,7 +12215,9 @@ public class MessagesStorage extends BaseController {
                     threadMessageId = MessageObject.getQuickReplyId(currentAccount, messages.get(0));
                 }
             }
-            if (messages != null && mode == ChatActivity.MODE_DEFAULT) {
+            // A one-message backfill used only to populate a dialog preview is not an opened chat history.
+            // Do not copy that preview-only message into Folder 42.
+            if (messages != null && !ifNoLastMessage && mode == ChatActivity.MODE_DEFAULT) {
                 saveFolder42Baselines(messages);
                 int currentTime = -1;
                 for (int i = 0; i < messages.size(); ++i) {
