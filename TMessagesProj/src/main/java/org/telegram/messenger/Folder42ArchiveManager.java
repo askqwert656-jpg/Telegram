@@ -128,8 +128,11 @@ public final class Folder42ArchiveManager {
                                 isUnavailableExpiredMedia(message)) {
                             return;
                         }
-                        scheduleMediaArchive(account, dialogId, row.chatId,
-                                row.messageId, message, row.archiveType);
+                        // The callback runs on Telegram's storageQueue. Hand off the
+                        // media work to Folder 42's serial executor first, so a saturated
+                        // bounded media queue can never make the database thread copy files.
+                        executor.execute(() -> scheduleMediaArchive(account, dialogId, row.chatId,
+                                row.messageId, message, row.archiveType));
                     });
                 }
             } catch (Throwable error) {
