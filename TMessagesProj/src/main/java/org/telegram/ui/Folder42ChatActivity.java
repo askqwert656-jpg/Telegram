@@ -670,9 +670,8 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     if (mediaPath != null) {
                         details += "\n\n" + LocaleController.getString("Folder42AttachmentSaved", R.string.Folder42AttachmentSaved);
                     } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|cleared")) {
-                    holder.media.setText(LocaleController.getString("Folder42AttachmentCleared", R.string.Folder42AttachmentCleared));
-                    holder.media.setVisibility(View.VISIBLE);
-                } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
+                        details += "\n\n" + LocaleController.getString("Folder42AttachmentCleared", R.string.Folder42AttachmentCleared);
+                    } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
                         details += "\n\n" + LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded);
                     }
                     AlertDialog.Builder dialog = new AlertDialog.Builder(context)
@@ -1015,6 +1014,9 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     holder.media.setOnClickListener(v -> openArchivedMediaSmart(getParentActivity(), mediaPath));
                 } else if (previewPath != null) {
                     holder.media.setText(LocaleController.getString("Folder42PreviewOnly", R.string.Folder42PreviewOnly));
+                    holder.media.setVisibility(View.VISIBLE);
+                } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|cleared")) {
+                    holder.media.setText(LocaleController.getString("Folder42AttachmentCleared", R.string.Folder42AttachmentCleared));
                     holder.media.setVisibility(View.VISIBLE);
                 } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
                     holder.media.setText(LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded));
