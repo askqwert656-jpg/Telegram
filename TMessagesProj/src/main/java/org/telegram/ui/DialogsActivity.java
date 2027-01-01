@@ -7061,6 +7061,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
+        // Re-apply the branded artwork after ThemeBind and navigation resume callbacks.
+        // Some navigation/theme transitions restore the plain ActionBar background.
+        if (!onlySelect && initialDialogsType == DIALOGS_TYPE_DEFAULT &&
+                folderId == 0 && communityId == 0 && actionBar != null) {
+            actionBar.post(this::updatePotuzhnoGramActionBarColors);
+        }
     }
 
     @Override
