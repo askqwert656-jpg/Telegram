@@ -333,6 +333,8 @@
     <string name="Folder42RetentionDescription">Срок хранения переписок</string>
         <string name="Folder42StorageDescription">Хранилище Папки № 42</string>
     <string name="Folder42StorageTitle">Хранилище Папки № 42</string>
+    <string name="AppPrivateStorageTitle">Внутренние данные приложения</string>
+    <string name="AppPrivateStorageSummary">Всего во внутреннем хранилище: %1$s. Сюда входят база сообщений, настройки, файлы и Папка № 42.</string>
     <string name="Folder42StorageSummary">Вложения: %1$s\nБаза архива: %2$s\nВсего: %3$s. Эти данные хранятся отдельно и не входят в очищаемый кэш.</string>
     <string name="Folder42StorageDetails">Сохранённые копии вложений: %1$s\nБаза архива: %2$s\nВсего: %3$s\n\nОчистка копий сохранит текст сообщений и историю изменений/удалений, но сохранённые вложения больше не будут открываться.</string>
     <string name="Folder42ClearMediaCopies">Очистить копии вложений</string>
