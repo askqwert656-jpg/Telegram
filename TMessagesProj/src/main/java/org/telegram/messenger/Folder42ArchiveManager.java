@@ -474,6 +474,11 @@ public final class Folder42ArchiveManager {
                 media.photo.sizes == null || media.photo.sizes.isEmpty();
     }
 
+    private static boolean isCompleteLocalMediaFile(File file, long expectedSize) {
+        return file != null && file.isFile() && file.length() > 0 &&
+                (expectedSize <= 0 || file.length() >= expectedSize);
+    }
+
     private static boolean isArchivedMediaSaved(String metadata) {
         if (TextUtils.isEmpty(metadata)) return false;
         String[] parts = metadata.split("\\|", 3);
@@ -641,6 +646,15 @@ public final class Folder42ArchiveManager {
             }
         }
 
+        long expectedFileSize = document != null ? document.size : 0;
+        if (expectedFileSize <= 0 && photo != null && photo.sizes != null && !photo.sizes.isEmpty()) {
+            TLRPC.PhotoSize expectedPhotoSize = FileLoader.getClosestPhotoSizeWithSize(
+                    photo.sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
+            if (expectedPhotoSize != null && expectedPhotoSize.size > 0) {
+                expectedFileSize = expectedPhotoSize.size;
+            }
+        }
+
         File root = new File(ApplicationLoader.applicationContext.getFilesDir(), "folder42_media/" + dialogId);
         if (!root.exists() && !root.mkdirs()) {
             return mediaType + "|not_saved";
@@ -656,12 +670,13 @@ public final class Folder42ArchiveManager {
         // AyuGram also checks its encrypted local cache. Telegram can keep a TTL
         // attachment in cache as <name>.enc with a matching .key file; copying that
         // byte stream directly would produce an unusable picture/video.
-        if ((source == null || !source.isFile() || source.length() <= 0) &&
-                !TextUtils.isEmpty(sourceName) && destination.isFile() && destination.length() > 0) {
+        if (!isCompleteLocalMediaFile(source, expectedFileSize) &&
+                !TextUtils.isEmpty(sourceName) &&
+                isCompleteLocalMediaFile(destination, expectedFileSize)) {
             source = destination;
             sourceIsArchivedCopy = true;
         }
-        if ((source == null || !source.isFile() || source.length() <= 0) &&
+        if (!isCompleteLocalMediaFile(source, expectedFileSize) &&
                 !TextUtils.isEmpty(sourceName)) {
             File encryptedCache = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE),
                     sourceName + ".enc");
@@ -696,7 +711,7 @@ public final class Folder42ArchiveManager {
         // If the original cached file is not present yet, ask Telegram's FileLoader
         // to cache it before TTL cleanup. Secret-chat TTL files are only copied when
         // already available and naturally decrypted by Telegram.
-        if ((source == null || !source.isFile() || source.length() <= 0) &&
+        if (!isCompleteLocalMediaFile(source, expectedFileSize) &&
                 canDownload && !secretTimedMedia) {
             try {
                 if (document != null) {
@@ -712,11 +727,15 @@ public final class Folder42ArchiveManager {
                 long deadline = System.currentTimeMillis() + 90000;
                 while (System.currentTimeMillis() < deadline) {
                     if (Thread.currentThread().isInterrupted()) break;
-                    source = FileLoader.getInstance(account).getPathToMessage(message, timedMessage, false);
-                    if (source != null && source.isFile() && source.length() > 0) break;
+                    File candidate = FileLoader.getInstance(account).getPathToMessage(message, timedMessage, false);
+                    if (isCompleteLocalMediaFile(candidate, expectedFileSize)) {
+                        source = candidate;
+                        sourceIsArchivedCopy = false;
+                        break;
+                    }
                     Thread.sleep(300);
                 }
-                if ((source == null || !source.isFile() || source.length() <= 0) &&
+                if (!isCompleteLocalMediaFile(source, expectedFileSize) &&
                         !TextUtils.isEmpty(sourceName)) {
                     File encryptedCache = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE),
                             sourceName + ".enc");
@@ -756,7 +775,7 @@ public final class Folder42ArchiveManager {
 
         String thumbnailPath = archiveMessageThumbnail(account, dialogId, message, archiveType,
                 source != null && source.isFile() ? source : null);
-        if (source == null || !source.isFile() || source.length() <= 0) {
+        if (!isCompleteLocalMediaFile(source, expectedFileSize)) {
             return mediaType + "|not_downloaded|" + (thumbnailPath == null ? "" : thumbnailPath);
         }
         if (!sourceIsArchivedCopy) {
