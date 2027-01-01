@@ -11749,6 +11749,7 @@
     <string name="Folder42RetentionDescription">Conversation retention</string>
         <string name="Folder42StorageDescription">Folder 42 storage</string>
     <string name="Folder42StorageTitle">Folder 42 storage</string>
+    <string name="Folder42StorageSummary">Attachments: %1$s\nArchive database: %2$s\nTotal: %3$s. This data is stored separately and is not part of the clearable cache.</string>
     <string name="Folder42StorageDetails">Saved media copies: %1$s\nArchive database: %2$s\nTotal: %3$s\n\nClearing media copies keeps message text and edit/delete history, but saved attachments will no longer open.</string>
     <string name="Folder42ClearMediaCopies">Clear saved media copies</string>
     <string name="Folder42ClearMediaConfirmTitle">Clear Folder 42 media?</string>
