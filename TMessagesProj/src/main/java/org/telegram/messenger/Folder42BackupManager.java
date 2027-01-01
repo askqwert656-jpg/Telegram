@@ -284,7 +284,8 @@ public final class Folder42BackupManager {
                 throw new IOException("Backup database is missing");
             }
             validateAndRebaseDatabase(stagedDatabase,
-                    new File(context.getFilesDir(), MEDIA_DIRECTORY).getAbsolutePath() + File.separator);
+                    new File(context.getFilesDir(), MEDIA_DIRECTORY).getAbsolutePath() + File.separator,
+                    new File(stage, "files/" + MEDIA_DIRECTORY));
 
             installStagedArchive(context, stage, stagedDatabase);
             BackupAgent.requestBackup();
@@ -344,7 +345,39 @@ public final class Folder42BackupManager {
         }
     }
 
-    private static void validateAndRebaseDatabase(File databaseFile, String mediaPathPrefix)
+    private static void validateStagedMediaReference(String value, File stagedMediaRoot)
+            throws IOException {
+        if (value == null || value.length() == 0 ||
+                "not_downloaded".equals(value) || "not_saved".equals(value) ||
+                "not_supported".equals(value)) {
+            return;
+        }
+        int marker = value.indexOf("/folder42_media/");
+        if (marker < 0) {
+            // Older metadata may contain a status token rather than a local path.
+            // Absolute paths outside Folder 42 must never be trusted during restore.
+            if (new File(value).isAbsolute() || value.contains("folder42_media")) {
+                throw new IOException("Backup contains an invalid Folder 42 media reference");
+            }
+            return;
+        }
+        String relativePath = value.substring(marker + "/folder42_media/".length());
+        if (relativePath.length() == 0) {
+            throw new IOException("Backup contains an empty media reference");
+        }
+        File root = stagedMediaRoot.getCanonicalFile();
+        File media = new File(root, relativePath).getCanonicalFile();
+        String rootPrefix = root.getPath() + File.separator;
+        if (!media.getPath().startsWith(rootPrefix)) {
+            throw new IOException("Backup media path is outside the Folder 42 directory");
+        }
+        if (!media.isFile() || media.length() <= 0) {
+            throw new IOException("Backup is missing a referenced Folder 42 media file");
+        }
+    }
+
+    private static void validateAndRebaseDatabase(File databaseFile, String mediaPathPrefix,
+                                                   File stagedMediaRoot)
             throws Exception {
         byte[] header = new byte[16];
         try (InputStream input = new FileInputStream(databaseFile)) {
@@ -416,6 +449,7 @@ public final class Folder42BackupManager {
                     for (int i = 1; i < parts.length; i++) {
                         String value = parts[i];
                         if (value == null || value.length() == 0) continue;
+                        validateStagedMediaReference(value, stagedMediaRoot);
                         int marker = value.indexOf("/folder42_media/");
                         if (marker >= 0) {
                             parts[i] = mediaPathPrefix + value.substring(
