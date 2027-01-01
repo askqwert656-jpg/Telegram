@@ -52,8 +52,8 @@ public interface Folder42Dao {
     @Query("SELECT COUNT(*) FROM folder42_messages WHERE message_id != 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%')")
     int getPendingMediaMessageCount();
 
-    @Query("SELECT * FROM folder42_messages WHERE message_id != 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%') ORDER BY date DESC LIMIT :limit OFFSET :offset")
-    List<ArchivedMessageEntity> getPendingMediaMessages(int limit, int offset);
+    @Query("SELECT * FROM folder42_messages WHERE message_id != 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%') AND (date < :beforeDate OR (date = :beforeDate AND record_id < :beforeRecordId)) ORDER BY date DESC, record_id DESC LIMIT :limit")
+    List<ArchivedMessageEntity> getPendingMediaMessagesAfter(int limit, long beforeDate, String beforeRecordId);
 
     @Query("SELECT * FROM folder42_messages WHERE message_id = :messageId AND archive_type = 0")
     List<ArchivedMessageEntity> getMessagesByMessageId(long messageId);

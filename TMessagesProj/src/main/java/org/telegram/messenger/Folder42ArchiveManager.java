@@ -49,7 +49,7 @@ public final class Folder42ArchiveManager {
     private static int activeMediaTasks;
     private static final String PREFS = "folder42_archive_settings";
     private static final String KEY_RETENTION_DAYS = "retention_days";
-    private static final String KEY_MEDIA_RECOVERY_OFFSET = "media_recovery_offset";
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, Boolean> mediaRecoveryInProgress = new java.util.concurrent.ConcurrentHashMap<>();
     private static final String PENDING_DELETE_PREFS = "folder42_pending_delete_events";
     private static final String KEY_PENDING_DELETE_EVENTS = "events";
     private static final Object pendingDeleteLock = new Object();
@@ -59,86 +59,118 @@ public final class Folder42ArchiveManager {
     }
 
     /**
-     * Requeues a small batch of unfinished media saves after process restart.
-     * The source is read only from the local Telegram message database; this does
-     * not search public chats or bypass secret-chat/view-once protections.
+     * Requeues every unfinished media save after process restart, using bounded pages.
+     * The source is read only from Telegram's local message database; this does not
+     * search public chats or bypass secret-chat/view-once protections.
      */
     public static void resumePendingMediaArchives(int account) {
         if (ApplicationLoader.applicationContext == null ||
                 account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT ||
-                !UserConfig.getInstance(account).isClientActivated()) {
+                !UserConfig.getInstance(account).isClientActivated() ||
+                mediaRecoveryInProgress.putIfAbsent(account, Boolean.TRUE) != null) {
             return;
         }
-        executor.execute(() -> {
-            try {
-                android.content.Context appContext =
-                        ApplicationLoader.applicationContext.getApplicationContext();
-                Folder42Database db = Folder42Database.getInstance(appContext);
-                com.example.tgarchive.database.Folder42Dao dao = db.folder42Dao();
+        executor.execute(() -> loadPendingMediaArchivesBatch(account, Long.MAX_VALUE, "\u7FFF"));
+    }
 
-                // Rotate through bounded pages. Failed/unavailable rows remain in the
-                // database, but no longer monopolize every retry pass.
-                int pendingCount = dao.getPendingMediaMessageCount();
-                android.content.SharedPreferences preferences =
-                        appContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
-                if (pendingCount <= 0) {
-                    preferences.edit().putInt(KEY_MEDIA_RECOVERY_OFFSET, 0).apply();
-                    return;
-                }
-                int offset = Math.max(0, preferences.getInt(KEY_MEDIA_RECOVERY_OFFSET, 0));
-                if (offset >= pendingCount) offset = 0;
-                final int batchSize = 24;
-                List<ArchivedMessageEntity> pending =
-                        dao.getPendingMediaMessages(batchSize, offset);
-                if (pending == null || pending.isEmpty()) {
-                    preferences.edit().putInt(KEY_MEDIA_RECOVERY_OFFSET, 0).apply();
-                    return;
-                }
-                int nextOffset = offset + pending.size();
-                if (nextOffset >= pendingCount) nextOffset = 0;
-                preferences.edit().putInt(KEY_MEDIA_RECOVERY_OFFSET, nextOffset).apply();
-
-                MessagesStorage storage = MessagesStorage.getInstance(account);
-                for (ArchivedMessageEntity row : pending) {
-                    if (row == null || TextUtils.isEmpty(row.chatId) || row.messageId == 0) continue;
-                    final long dialogId;
-                    try {
-                        dialogId = Long.parseLong(row.chatId);
-                    } catch (NumberFormatException error) {
-                        FileLog.e(error);
-                        continue;
-                    }
-                    if (dialogId == 0 ||
-                            (row.messageId < 0 && !DialogObject.isEncryptedDialog(dialogId))) continue;
-                    if (!DialogObject.isEncryptedDialog(dialogId) && isInStandardArchive(account, dialogId)) {
-                        removeChatFromArchive(dialogId);
-                        continue;
-                    }
-                    // Secret-chat dialog IDs are negative too, but they are not
-                    // regular group IDs and must not be rejected by the membership check.
-                    if (!DialogObject.isEncryptedDialog(dialogId) && dialogId < 0 &&
-                            !ChatObject.isInChat(
-                                    MessagesController.getInstance(account).getChat(-dialogId))) {
-                        continue;
-                    }
-
-                    storage.getFolder42MessageForRecovery(dialogId, row.messageId, message -> {
-                        if (message == null || message.id <= 0 ||
-                                MessageObject.getMedia(message) == null ||
-                                isUnavailableExpiredMedia(message)) {
-                            return;
-                        }
-                        // The callback runs on Telegram's storageQueue. Hand off the
-                        // media work to Folder 42's serial executor first, so a saturated
-                        // bounded media queue can never make the database thread copy files.
-                        executor.execute(() -> scheduleMediaArchive(account, dialogId, row.chatId,
-                                row.messageId, message, row.archiveType));
-                    });
-                }
-            } catch (Throwable error) {
-                FileLog.e(error);
+    /**
+     * Pages by a stable (date, record_id) cursor. Unlike OFFSET, keyset paging does
+     * not skip rows when earlier media copies finish and disappear from the pending query.
+     */
+    private static void loadPendingMediaArchivesBatch(int account, long beforeDate, String beforeRecordId) {
+        try {
+            android.content.Context appContext =
+                    ApplicationLoader.applicationContext == null ? null :
+                            ApplicationLoader.applicationContext.getApplicationContext();
+            if (appContext == null) {
+                mediaRecoveryInProgress.remove(account);
+                return;
             }
-        });
+            com.example.tgarchive.database.Folder42Dao dao =
+                    Folder42Database.getInstance(appContext).folder42Dao();
+            final int batchSize = 24;
+            List<ArchivedMessageEntity> pending =
+                    dao.getPendingMediaMessagesAfter(batchSize, beforeDate, beforeRecordId);
+            if (pending == null || pending.isEmpty()) {
+                mediaRecoveryInProgress.remove(account);
+                return;
+            }
+
+            ArchivedMessageEntity lastRow = pending.get(pending.size() - 1);
+            final long nextBeforeDate = lastRow.date;
+            final String nextBeforeRecordId = lastRow.recordId;
+            final java.util.concurrent.atomic.AtomicInteger remaining =
+                    new java.util.concurrent.atomic.AtomicInteger(pending.size());
+            MessagesStorage storage = MessagesStorage.getInstance(account);
+
+            for (ArchivedMessageEntity row : pending) {
+                if (row == null || TextUtils.isEmpty(row.chatId) || row.messageId == 0) {
+                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                    continue;
+                }
+                final long dialogId;
+                try {
+                    dialogId = Long.parseLong(row.chatId);
+                } catch (NumberFormatException error) {
+                    FileLog.e(error);
+                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                    continue;
+                }
+                if (dialogId == 0 ||
+                        (row.messageId < 0 && !DialogObject.isEncryptedDialog(dialogId))) {
+                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                    continue;
+                }
+                if (!DialogObject.isEncryptedDialog(dialogId) && isInStandardArchive(account, dialogId)) {
+                    removeChatFromArchive(dialogId);
+                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                    continue;
+                }
+                // Secret-chat dialog IDs are negative too, but they are not regular group IDs.
+                if (!DialogObject.isEncryptedDialog(dialogId) && dialogId < 0 &&
+                        !ChatObject.isInChat(
+                                MessagesController.getInstance(account).getChat(-dialogId))) {
+                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                    continue;
+                }
+
+                try {
+                    storage.getFolder42MessageForRecovery(dialogId, row.messageId, message ->
+                            executor.execute(() -> {
+                                try {
+                                    if (message != null && message.id > 0 &&
+                                            MessageObject.getMedia(message) != null &&
+                                            !isUnavailableExpiredMedia(message)) {
+                                        scheduleMediaArchive(account, dialogId, row.chatId,
+                                                row.messageId, message, row.archiveType);
+                                    } else if (message != null && isUnavailableExpiredMedia(message)) {
+                                        TLRPC.MessageMedia expiredMedia = MessageObject.getMedia(message);
+                                        String type = expiredMedia == null ? "Media" : expiredMedia.getClass().getSimpleName();
+                                        dao.updateMessageMedia(row.chatId, row.messageId, row.archiveType,
+                                                type + "|not_supported");
+                                    }
+                                } catch (Throwable error) {
+                                    FileLog.e(error);
+                                } finally {
+                                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                                }
+                            }));
+                } catch (Throwable error) {
+                    FileLog.e(error);
+                    finishMediaRecoveryBatchItem(account, nextBeforeDate, nextBeforeRecordId, remaining);
+                }
+            }
+        } catch (Throwable error) {
+            mediaRecoveryInProgress.remove(account);
+            FileLog.e(error);
+        }
+    }
+
+    private static void finishMediaRecoveryBatchItem(int account, long beforeDate, String beforeRecordId,
+                                                       java.util.concurrent.atomic.AtomicInteger remaining) {
+        if (remaining.decrementAndGet() == 0) {
+            executor.execute(() -> loadPendingMediaArchivesBatch(account, beforeDate, beforeRecordId));
+        }
     }
 
     public static int getRetentionDays(android.content.Context context) {
