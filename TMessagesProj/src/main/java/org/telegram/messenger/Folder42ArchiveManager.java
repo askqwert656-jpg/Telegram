@@ -1276,8 +1276,9 @@ public final class Folder42ArchiveManager {
                 }
             }
 
-            // If the full file is not available yet, fall back to Telegram's cached
-            // thumbnails. Stripped previews remain the final fallback only.
+            // If the full file is not available yet, use a regular cached
+            // thumbnail. Telegram stripped previews are intentionally low-resolution
+            // and can look blurred, so never display them as a substitute for a clear image.
             if (bitmap == null && media != null && media.photo != null && media.photo.sizes != null) {
                 // Telegram may put a stripped/blurred preview before real cached sizes.
                 // Search from the largest sizes first and never accept a stripped
@@ -1293,19 +1294,6 @@ public final class Folder42ArchiveManager {
                     }
                     if (bitmap != null) break;
                 }
-                if (bitmap == null) {
-                    for (int i = 0; i < media.photo.sizes.size(); i++) {
-                        TLRPC.PhotoSize size = media.photo.sizes.get(i);
-                        if (size instanceof TLRPC.TL_photoStrippedSize &&
-                                size.bytes != null && size.bytes.length > 0) {
-                            Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
-                            if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
-                                bitmap = stripped;
-                                break;
-                            }
-                        }
-                    }
-                }
             }
             if (bitmap == null && media != null && media.document != null &&
                     media.document.thumbs != null) {
@@ -1319,19 +1307,6 @@ public final class Folder42ArchiveManager {
                         bitmap = decodeCachedFolder42Thumbnail(account, size);
                     }
                     if (bitmap != null) break;
-                }
-                if (bitmap == null) {
-                    for (int i = 0; i < media.document.thumbs.size(); i++) {
-                        TLRPC.PhotoSize size = media.document.thumbs.get(i);
-                        if (size instanceof TLRPC.TL_photoStrippedSize &&
-                                size.bytes != null && size.bytes.length > 0) {
-                            Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
-                            if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
-                                bitmap = stripped;
-                                break;
-                            }
-                        }
-                    }
                 }
             }
             if (bitmap == null) return null;
