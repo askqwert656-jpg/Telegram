@@ -1216,6 +1216,27 @@ public final class Folder42ArchiveManager {
         }
     }
 
+    private static Bitmap decodeCachedFolder42ThumbnailBytes(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) return null;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            int sample = 1;
+            while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        } catch (Throwable error) {
+            FileLog.e(error);
+            return null;
+        }
+    }
+
     private static String archiveMessageThumbnail(int account, long dialogId, TLRPC.Message message,
                                                    int archiveType, File source) {
         Bitmap bitmap = null;
@@ -1258,44 +1279,59 @@ public final class Folder42ArchiveManager {
             // If the full file is not available yet, fall back to Telegram's cached
             // thumbnails. Stripped previews remain the final fallback only.
             if (bitmap == null && media != null && media.photo != null && media.photo.sizes != null) {
-                for (int i = 0; i < media.photo.sizes.size(); i++) {
+                // Telegram may put a stripped/blurred preview before real cached sizes.
+                // Search from the largest sizes first and never accept a stripped
+                // image until every regular cached thumbnail has been tried.
+                for (int i = media.photo.sizes.size() - 1; i >= 0; i--) {
                     TLRPC.PhotoSize size = media.photo.sizes.get(i);
-                    if (size instanceof TLRPC.TL_photoCachedSize &&
-                            size.bytes != null && size.bytes.length > 0) {
-                        bitmap = BitmapFactory.decodeByteArray(size.bytes, 0, size.bytes.length);
+                    if (size instanceof TLRPC.TL_photoStrippedSize) continue;
+                    if (size instanceof TLRPC.TL_photoCachedSize && size.bytes != null && size.bytes.length > 0) {
+                        bitmap = decodeCachedFolder42ThumbnailBytes(size.bytes);
                     }
                     if (bitmap == null) {
                         bitmap = decodeCachedFolder42Thumbnail(account, size);
                     }
-                    if (bitmap == null && size instanceof TLRPC.TL_photoStrippedSize &&
-                            size.bytes != null && size.bytes.length > 0) {
-                        Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
-                        if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
-                            bitmap = stripped;
+                    if (bitmap != null) break;
+                }
+                if (bitmap == null) {
+                    for (int i = 0; i < media.photo.sizes.size(); i++) {
+                        TLRPC.PhotoSize size = media.photo.sizes.get(i);
+                        if (size instanceof TLRPC.TL_photoStrippedSize &&
+                                size.bytes != null && size.bytes.length > 0) {
+                            Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                            if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
+                                bitmap = stripped;
+                                break;
+                            }
                         }
                     }
-                    if (bitmap != null) break;
                 }
             }
             if (bitmap == null && media != null && media.document != null &&
                     media.document.thumbs != null) {
-                for (int i = 0; i < media.document.thumbs.size(); i++) {
+                for (int i = media.document.thumbs.size() - 1; i >= 0; i--) {
                     TLRPC.PhotoSize size = media.document.thumbs.get(i);
-                    if (size instanceof TLRPC.TL_photoCachedSize &&
-                            size.bytes != null && size.bytes.length > 0) {
-                        bitmap = BitmapFactory.decodeByteArray(size.bytes, 0, size.bytes.length);
+                    if (size instanceof TLRPC.TL_photoStrippedSize) continue;
+                    if (size instanceof TLRPC.TL_photoCachedSize && size.bytes != null && size.bytes.length > 0) {
+                        bitmap = decodeCachedFolder42ThumbnailBytes(size.bytes);
                     }
                     if (bitmap == null) {
                         bitmap = decodeCachedFolder42Thumbnail(account, size);
                     }
-                    if (bitmap == null && size instanceof TLRPC.TL_photoStrippedSize &&
-                            size.bytes != null && size.bytes.length > 0) {
-                        Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
-                        if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
-                            bitmap = stripped;
+                    if (bitmap != null) break;
+                }
+                if (bitmap == null) {
+                    for (int i = 0; i < media.document.thumbs.size(); i++) {
+                        TLRPC.PhotoSize size = media.document.thumbs.get(i);
+                        if (size instanceof TLRPC.TL_photoStrippedSize &&
+                                size.bytes != null && size.bytes.length > 0) {
+                            Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                            if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
+                                bitmap = stripped;
+                                break;
+                            }
                         }
                     }
-                    if (bitmap != null) break;
                 }
             }
             if (bitmap == null) return null;
