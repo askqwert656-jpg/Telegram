@@ -876,7 +876,39 @@ public final class Folder42ArchiveManager {
         Bitmap bitmap = null;
         try {
             TLRPC.MessageMedia media = MessageObject.getMedia(message);
-            if (media != null && media.photo != null && media.photo.sizes != null) {
+
+            // Prefer a decoded frame from the already-copied original attachment.
+            // Telegram's stripped preview is intentionally blurred/low resolution;
+            // it must never replace a clear Folder 42 preview when the original exists.
+            if (source != null && source.isFile() && source.length() > 0) {
+                if (MessageObject.isVideoMessage(message) || MessageObject.isRoundVideoMessage(message)) {
+                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+                    try {
+                        retriever.setDataSource(source.getAbsolutePath());
+                        bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                    } finally {
+                        try { retriever.release(); } catch (Exception ignored) {}
+                    }
+                } else if (media != null && media.photo != null) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(source.getAbsolutePath(), bounds);
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        int sample = 1;
+                        while (bounds.outWidth / sample > 960 || bounds.outHeight / sample > 960) {
+                            sample *= 2;
+                        }
+                        BitmapFactory.Options options = new BitmapFactory.Options();
+                        options.inSampleSize = sample;
+                        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                        bitmap = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
+                    }
+                }
+            }
+
+            // If the full file is not available yet, fall back to Telegram's cached
+            // thumbnails. Stripped previews remain the final fallback only.
+            if (bitmap == null && media != null && media.photo != null && media.photo.sizes != null) {
                 for (int i = 0; i < media.photo.sizes.size(); i++) {
                     TLRPC.PhotoSize size = media.photo.sizes.get(i);
                     if (size instanceof TLRPC.TL_photoCachedSize &&
@@ -888,9 +920,6 @@ public final class Folder42ArchiveManager {
                     }
                     if (bitmap == null && size instanceof TLRPC.TL_photoStrippedSize &&
                             size.bytes != null && size.bytes.length > 0) {
-                        // Keep Telegram's embedded low-resolution preview as a last
-                        // resort; it is better than an empty bubble when no full thumb
-                        // has reached the local cache yet.
                         Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
                         if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
                             bitmap = stripped;
@@ -912,9 +941,6 @@ public final class Folder42ArchiveManager {
                     }
                     if (bitmap == null && size instanceof TLRPC.TL_photoStrippedSize &&
                             size.bytes != null && size.bytes.length > 0) {
-                        // Keep Telegram's embedded low-resolution preview as a last
-                        // resort; it is better than an empty bubble when no full thumb
-                        // has reached the local cache yet.
                         Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
                         if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
                             bitmap = stripped;
@@ -923,37 +949,11 @@ public final class Folder42ArchiveManager {
                     if (bitmap != null) break;
                 }
             }
-
-            if (bitmap == null && source != null && source.isFile() && source.length() > 0) {
-                if (MessageObject.isVideoMessage(message) || MessageObject.isRoundVideoMessage(message)) {
-                    MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-                    try {
-                        retriever.setDataSource(source.getAbsolutePath());
-                        bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                    } finally {
-                        try { retriever.release(); } catch (Exception ignored) {}
-                    }
-                } else {
-                    BitmapFactory.Options bounds = new BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    BitmapFactory.decodeFile(source.getAbsolutePath(), bounds);
-                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                        int sample = 1;
-                        while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) {
-                            sample *= 2;
-                        }
-                        BitmapFactory.Options options = new BitmapFactory.Options();
-                        options.inSampleSize = sample;
-                        options.inPreferredConfig = Bitmap.Config.RGB_565;
-                        bitmap = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
-                    }
-                }
-            }
             if (bitmap == null) return null;
 
             int maxEdge = Math.max(bitmap.getWidth(), bitmap.getHeight());
-            if (maxEdge > 480) {
-                float scale = 480f / maxEdge;
+            if (maxEdge > 720) {
+                float scale = 720f / maxEdge;
                 Bitmap scaled = Bitmap.createScaledBitmap(bitmap,
                         Math.max(1, Math.round(bitmap.getWidth() * scale)),
                         Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
@@ -968,7 +968,7 @@ public final class Folder42ArchiveManager {
             File destination = new File(root, message.id + "_" + scope + "preview.jpg");
             File temp = new File(root, destination.getName() + ".tmp");
             try (FileOutputStream output = new FileOutputStream(temp)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 84, output)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output)) {
                     temp.delete();
                     return null;
                 }
@@ -989,196 +989,6 @@ public final class Folder42ArchiveManager {
         } finally {
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
         }
-    }
-
-    public static void saveFullConversation(int account, long dialogId, String chatTitle, int chatType,
-                                            java.util.ArrayList<TLRPC.Message> messages, boolean completeHistory, Runnable completion) {
-        if (dialogId == 0 || messages == null ||
-                ApplicationLoader.applicationContext == null) {
-            if (completion != null) AndroidUtilities.runOnUIThread(completion);
-            return;
-        }
-        final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
-        final long ownUserId = UserConfig.getInstance(account).clientUserId;
-        executor.execute(() -> {
-            boolean saved = false;
-            ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
-            try {
-                if (isInStandardArchive(account, dialogId)) {
-                    if (completion != null) AndroidUtilities.runOnUIThread(completion);
-                    return;
-                }
-                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-                List<ArchivedMessageEntity> previousFull = completeHistory
-                        ? db.folder42Dao().getFullMessages(chatId) : java.util.Collections.emptyList();
-                cleanupExpiredMessagesNow(db);
-                db.runInTransaction(() -> {
-                    long now = System.currentTimeMillis();
-                    db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
-                            chatId, safeTitle, chatType, now, now, true));
-                    if (completeHistory) {
-                        db.folder42Dao().clearFullMessages(chatId);
-                    }
-                    for (TLRPC.Message message : messages) {
-                        if (message == null || message.id == 0) continue;
-                        long senderId = 0;
-                        if (message.out || (message.from_id != null && message.from_id.user_id == ownUserId)) {
-                            senderId = ownUserId;
-                        } else if (message.from_id != null) {
-                            if (message.from_id.user_id != 0) senderId = message.from_id.user_id;
-                            else if (message.from_id.channel_id != 0) senderId = -message.from_id.channel_id;
-                            else if (message.from_id.chat_id != 0) senderId = -message.from_id.chat_id;
-                        } else if (dialogId > 0) {
-                            senderId = dialogId;
-                        }
-                        String body = message.message == null ? "" : message.message;
-                        TLRPC.MessageMedia sourceMedia = MessageObject.getMedia(message);
-                        String media = sourceMedia == null ? null : sourceMedia.getClass().getSimpleName() + "|not_downloaded";
-                        if (TextUtils.isEmpty(body) && media != null) {
-                            int separator = media.indexOf('|');
-                            body = LocaleController.getString("Folder42AttachmentPrefix", R.string.Folder42AttachmentPrefix) + (separator >= 0 ? media.substring(0, separator) : media);
-                        }
-                        if (TextUtils.isEmpty(body)) body = LocaleController.getString("Folder42MessageWithoutText", R.string.Folder42MessageWithoutText);
-                        db.folder42Dao().insertMessage(new ArchivedMessageEntity(
-                                "full:" + chatId + ":" + message.id, chatId, message.id, senderId,
-                                body, message.date, 0, null, media, 1));
-                    }
-                });
-                if (previousFull != null) {
-                    for (ArchivedMessageEntity oldMessage : previousFull) {
-                        deleteMediaIfUnused(db, oldMessage.mediaMetadata);
-                    }
-                }
-                for (TLRPC.Message message : messages) {
-                    if (message != null && message.id != 0 && MessageObject.getMedia(message) != null) {
-                        mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, message.id, message, 1));
-                    }
-                }
-                BackupAgent.requestBackup();
-                saved = true;
-            } catch (Throwable error) {
-                FileLog.e(error);
-                AndroidUtilities.runOnUIThread(() -> {
-                    android.content.Context context = ApplicationLoader.applicationContext;
-                    if (context != null) {
-                        android.widget.Toast.makeText(context,
-                                LocaleController.getString("Folder42SaveFailed", R.string.Folder42SaveFailed),
-                                android.widget.Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-            if (saved && completion != null) {
-                if (mediaTasks.isEmpty()) {
-                    AndroidUtilities.runOnUIThread(completion);
-                } else {
-                    CompletableFuture<?>[] pending = mediaTasks.toArray(new CompletableFuture<?>[0]);
-                    CompletableFuture.allOf(pending).whenComplete((ignored, error) ->
-                            AndroidUtilities.runOnUIThread(completion));
-                }
-            }
-        });
-    }
-
-    public static void recordEdit(long dialogId, String chatTitle, int chatType,
-                                  long messageId, String newText, long messageDate, long editedAt) {
-        recordEditForAccount(UserConfig.selectedAccount, dialogId, chatTitle, chatType,
-                messageId, newText, messageDate, editedAt);
-    }
-
-    public static void recordEditForAccount(int account, long dialogId, String chatTitle, int chatType,
-                                            long messageId, String newText, long messageDate, long editedAt) {
-        if (dialogId == 0 || messageId == 0 ||
-                ApplicationLoader.applicationContext == null) {
-            return;
-        }
-        final String chatId = String.valueOf(dialogId);
-        final String safeTitle = TextUtils.isEmpty(chatTitle) ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId) : chatTitle;
-        final String safeText = newText == null ? "" : newText;
-        final long ownUserId = UserConfig.getInstance(account).clientUserId;
-        executor.execute(() -> {
-            if (isInStandardArchive(account, dialogId)) return;
-            awaitPendingMedia(chatId, messageId);
-            Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-            cleanupExpiredMessagesNow(db);
-            final boolean[] changed = {false};
-            db.runInTransaction(() -> {
-                ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, messageId);
-                // Without a pre-edit copy we cannot identify the author reliably.
-                // Never create a speculative record for an unknown sender.
-                if (previous == null || previous.archiveType != 0 ||
-                        (ownUserId > 0 && previous.senderId == ownUserId)) {
-                    return;
-                }
-                if (TextUtils.equals(previous.text, safeText)) {
-                    return;
-                }
-                long eventTime = editedAt > 0 ? editedAt : System.currentTimeMillis();
-                db.folder42Dao().activateChat(chatId, safeTitle, chatType, eventTime);
-                String eventId = chatId + ":" + messageId + ":edit:" + eventTime + ":" + safeText.hashCode();
-                db.folder42Dao().insertEdit(new MessageEditEntity(
-                        eventId, previous.recordId, previous.text, safeText, eventTime));
-                db.folder42Dao().updateMessageText(chatId, messageId, safeText, eventTime);
-                changed[0] = true;
-            });
-            BackupAgent.requestBackup();
-            if (changed[0]) {
-                Folder42Notifications.notifyMessageChanged(ApplicationLoader.applicationContext,
-                        safeTitle, false, dialogId, (int) messageId);
-            }
-        });
-    }
-    public static void recordDeleteByMessageId(long messageId, long channelId, String chatTitle, int chatType) {
-        recordDeleteByMessageIdForAccount(UserConfig.selectedAccount, messageId, channelId, chatTitle, chatType);
-    }
-
-    /** Account-aware deletion resolver used by push and update processing. */
-    public static void recordDeleteByMessageIdForAccount(int account, long messageId, long channelId,
-                                                         String chatTitle, int chatType) {
-        if (messageId == 0 || ApplicationLoader.applicationContext == null) return;
-        executor.execute(() -> {
-            try {
-                Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
-                String chatId;
-                if (channelId != 0) {
-                    chatId = String.valueOf(-channelId);
-                } else {
-                    List<ArchivedMessageEntity> matches = db.folder42Dao().getMessagesByMessageId(messageId);
-                    if (matches == null || matches.size() != 1) return;
-                    chatId = matches.get(0).chatId;
-                }
-                ArchivedChatEntity chat = db.folder42Dao().getChat(chatId);
-                if (chat == null) return;
-                long dialogId = Long.parseLong(chatId);
-                String resolvedTitle = TextUtils.isEmpty(chatTitle) ? chat.title : chatTitle;
-                int resolvedType = chatType != 0 ? chatType : chat.chatType;
-                recordDeleteNow(db, account, dialogId, resolvedTitle, resolvedType, messageId,
-                        System.currentTimeMillis());
-            } catch (Throwable error) {
-                FileLog.e(error);
-            }
-        });
-    }
-
-    public static void recordDelete(long dialogId, String chatTitle, int chatType,
-                                    long messageId, long deletedAt) {
-        recordDeleteForAccount(UserConfig.selectedAccount, dialogId, chatTitle, chatType, messageId, deletedAt);
-    }
-
-    /**
-     * FCM delete events are journaled synchronously before asynchronous DB work starts.
-     * If Android kills the process after the push callback returns, the event can be
-     * replayed on the next application initialization.
-     */
-    public static void recordDeleteForAccountDurable(int account, long dialogId, String chatTitle,
-                                                     int chatType, long messageId, long deletedAt) {
-        if (dialogId == 0 || messageId == 0 ||
-                ApplicationLoader.applicationContext == null) return;
-        long eventTime = deletedAt > 0 ? deletedAt : System.currentTimeMillis();
-        String eventId = account + ":" + dialogId + ":" + messageId + ":" + eventTime;
-        persistPendingDeleteEvent(eventId, account, dialogId, chatTitle, chatType, messageId, eventTime);
-        executor.execute(() -> processPendingDeleteEventNow(eventId, account, dialogId,
-                chatTitle, chatType, messageId, eventTime));
     }
 
     private static void persistPendingDeleteEvent(String eventId, int account, long dialogId,
