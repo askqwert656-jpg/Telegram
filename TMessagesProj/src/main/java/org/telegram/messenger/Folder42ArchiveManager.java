@@ -313,6 +313,7 @@ public final class Folder42ArchiveManager {
         }
         final ArrayList<TLRPC.Message> messages = new ArrayList<>(sourceMessages);
         executor.execute(() -> {
+            boolean allowCompletion = true;
             ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
             ArrayList<ExpiringMessageInfo> savedMessages = new ArrayList<>();
             try {
@@ -374,16 +375,18 @@ public final class Folder42ArchiveManager {
                         db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
                                 chatId, savedTitle, savedType, now, now, true));
                         ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, savedMessageId);
+                        boolean mediaAlreadySaved = previous != null &&
+                                isArchivedMediaSaved(previous.mediaMetadata);
                         if (previous == null) {
                             db.folder42Dao().insertMessage(new ArchivedMessageEntity(
                                     chatId + ":" + savedMessageId, chatId, savedMessageId, savedSenderId, savedBody,
                                     savedMessageDate, 0, null, savedMediaMetadata));
                         }
+                        if (media != null && !mediaAlreadySaved) {
+                            // Retry a previous provisional record when its media copy was incomplete.
+                            mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, savedMessageId, message, 0));
+                        }
                     });
-
-                    if (media != null) {
-                        mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, message.id, message, 0));
-                    }
                     savedMessages.add(new ExpiringMessageInfo(
                             chatId, savedTitle, savedType, savedDialogId, message.id));
                 }
@@ -391,11 +394,21 @@ public final class Folder42ArchiveManager {
                 if (!mediaTasks.isEmpty()) {
                     try {
                         CompletableFuture.allOf(mediaTasks.toArray(new CompletableFuture<?>[0])).join();
+                        for (CompletableFuture<String> mediaTask : mediaTasks) {
+                            if (!isArchivedMediaSaved(mediaTask.getNow(null))) {
+                                allowCompletion = false;
+                            }
+                        }
                     } catch (Throwable error) {
-                        // A failed or unavailable attachment must not prevent Telegram's
-                        // normal expiry cleanup; its text/preview record is still retained.
                         FileLog.e(error);
+                        allowCompletion = false;
                     }
+                }
+                if (!allowCompletion) {
+                    // Do not start Telegram's expiry timer or cleanup while the original
+                    // media is still missing from Folder 42. A later open can retry the copy.
+                    FileLog.e(new IllegalStateException("Folder 42 timed media copy is incomplete; expiry action deferred"));
+                    return;
                 }
 
                 for (ExpiringMessageInfo item : savedMessages) {
@@ -415,8 +428,9 @@ public final class Folder42ArchiveManager {
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
+                allowCompletion = false;
             } finally {
-                if (completion != null) {
+                if (completion != null && allowCompletion) {
                     try {
                         completion.run();
                     } catch (Throwable error) {
@@ -458,6 +472,19 @@ public final class Folder42ArchiveManager {
         }
         return media.photo == null || media.photo instanceof TLRPC.TL_photoEmpty ||
                 media.photo.sizes == null || media.photo.sizes.isEmpty();
+    }
+
+    private static boolean isArchivedMediaSaved(String metadata) {
+        if (TextUtils.isEmpty(metadata)) return false;
+        String[] parts = metadata.split("\\|", 3);
+        if (parts.length < 2) return false;
+        String path = parts[1];
+        if (TextUtils.isEmpty(path) || "not_downloaded".equals(path) ||
+                "not_saved".equals(path) || "not_supported".equals(path)) {
+            return false;
+        }
+        File file = new File(path);
+        return file.isFile() && file.length() > 0;
     }
 
     private static String mediaTaskKey(String chatId, long messageId, int archiveType) {
