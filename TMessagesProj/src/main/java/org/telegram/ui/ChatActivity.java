@@ -163,6 +163,7 @@ import org.telegram.messenger.Emoji;
 import org.telegram.messenger.EmojiData;
 import org.telegram.messenger.FactCheckController;
 import org.telegram.messenger.FileLoader;
+import org.telegram.messenger.Folder42ArchiveManager;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FlagSecureReason;
 import org.telegram.messenger.HashtagSearchController;
@@ -16245,37 +16246,71 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    /**
+     * Save cloud-chat expiring media before Telegram sends the content-read request
+     * or performs the local view-once cleanup. Secret chats keep their native path.
+     */
+    private void archiveTimedCloudMediaBeforeAction(MessageObject messageObject, Runnable action) {
+        if (action == null) {
+            return;
+        }
+        if (messageObject == null || currentEncryptedChat != null ||
+                DialogObject.isEncryptedDialog(messageObject.getDialogId())) {
+            action.run();
+            return;
+        }
+        TLRPC.Message message = messageObject.messageOwner;
+        TLRPC.MessageMedia media = MessageObject.getMedia(message);
+        if (message == null || (message.ttl <= 0 && (media == null || media.ttl_seconds <= 0))) {
+            action.run();
+            return;
+        }
+        ArrayList<TLRPC.Message> expiringMessages = new ArrayList<>(1);
+        expiringMessages.add(message);
+        Folder42ArchiveManager.saveExpiringMessagesBeforeBurn(currentAccount, expiringMessages, action);
+    }
+
     private Runnable sendSecretMessageRead(MessageObject messageObject, boolean readNow) {
-        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.destroyTime != 0 || messageObject.messageOwner.ttl <= 0) {
+        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() ||
+                messageObject.messageOwner.destroyTime != 0) {
             return null;
         }
-        if (readNow) {
-            final boolean delete = messageObject.messageOwner.ttl != 0x7FFFFFFF;
-            final int ttl = messageObject.messageOwner.ttl == 0x7FFFFFFF ? 0 : messageObject.messageOwner.ttl;
-            messageObject.messageOwner.destroyTime = ttl + getConnectionsManager().getCurrentTime();
-            if (currentEncryptedChat != null) {
-                getMessagesController().markMessageAsRead(dialog_id, messageObject.messageOwner.random_id, ttl);
-            } else {
-                getMessagesController().markMessageAsRead2(dialog_id, messageObject.getId(), null, ttl, 0, delete);
-            }
+        TLRPC.Message owner = messageObject.messageOwner;
+        TLRPC.MessageMedia media = MessageObject.getMedia(owner);
+        // Cloud-media TTL can be stored on MessageMedia.ttl_seconds while Message.ttl is zero.
+        final int messageTtl = owner.ttl > 0 ? owner.ttl : (media != null ? media.ttl_seconds : 0);
+        if (messageTtl <= 0) {
             return null;
-        } else {
-            return () -> {
-                final boolean delete = messageObject.messageOwner.ttl != 0x7FFFFFFF;
-                final int ttl = messageObject.messageOwner.ttl == 0x7FFFFFFF ? 0 : messageObject.messageOwner.ttl;
-                messageObject.messageOwner.destroyTime = ttl + getConnectionsManager().getCurrentTime();
-                messageObject.messageOwner.destroyTimeMillis = ttl * 1000L + getConnectionsManager().getCurrentTimeMillis();
+        }
+        final boolean delete = messageTtl != 0x7fffffff;
+        final int ttl = messageTtl == 0x7fffffff ? 0 : messageTtl;
+        Runnable readAction = () -> {
+            owner.destroyTime = ttl + getConnectionsManager().getCurrentTime();
+            Runnable markReadAction = () -> {
                 if (currentEncryptedChat != null) {
-                    getMessagesController().markMessageAsRead(dialog_id, messageObject.messageOwner.random_id, ttl);
+                    getMessagesController().markMessageAsRead(dialog_id, owner.random_id, ttl);
                 } else {
                     getMessagesController().markMessageAsRead2(dialog_id, messageObject.getId(), null, ttl, 0, delete);
                 }
             };
+            archiveTimedCloudMediaBeforeAction(messageObject, markReadAction);
+        };
+        if (readNow) {
+            readAction.run();
+            return null;
+        } else {
+            return readAction;
         }
     }
 
     private Runnable sendSecretMediaDelete(MessageObject messageObject) {
-        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia() || messageObject.messageOwner.ttl != 0x7FFFFFFF) {
+        if (messageObject == null || messageObject.isOut() || !messageObject.isSecretMedia()) {
+            return null;
+        }
+        TLRPC.Message owner = messageObject.messageOwner;
+        TLRPC.MessageMedia media = MessageObject.getMedia(owner);
+        int messageTtl = owner.ttl > 0 ? owner.ttl : (media != null ? media.ttl_seconds : 0);
+        if (messageTtl != 0x7fffffff) {
             return null;
         }
         final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
