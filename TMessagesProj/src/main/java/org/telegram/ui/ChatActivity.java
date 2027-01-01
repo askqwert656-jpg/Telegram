@@ -16278,7 +16278,8 @@ public class ChatActivity extends BaseFragment implements
         TLRPC.Message owner = messageObject.messageOwner;
         TLRPC.MessageMedia media = MessageObject.getMedia(owner);
         // Cloud-media TTL can be stored on MessageMedia.ttl_seconds while Message.ttl is zero.
-        final int messageTtl = owner.ttl > 0 ? owner.ttl : (media != null ? media.ttl_seconds : 0);
+        final int messageTtl = owner.ttl > 0 ? owner.ttl :
+                (!DialogObject.isEncryptedDialog(messageObject.getDialogId()) && media != null ? media.ttl_seconds : 0);
         if (messageTtl <= 0) {
             return null;
         }
@@ -16309,7 +16310,8 @@ public class ChatActivity extends BaseFragment implements
         }
         TLRPC.Message owner = messageObject.messageOwner;
         TLRPC.MessageMedia media = MessageObject.getMedia(owner);
-        int messageTtl = owner.ttl > 0 ? owner.ttl : (media != null ? media.ttl_seconds : 0);
+        int messageTtl = owner.ttl > 0 ? owner.ttl :
+                (!DialogObject.isEncryptedDialog(messageObject.getDialogId()) && media != null ? media.ttl_seconds : 0);
         if (messageTtl != 0x7fffffff) {
             return null;
         }
