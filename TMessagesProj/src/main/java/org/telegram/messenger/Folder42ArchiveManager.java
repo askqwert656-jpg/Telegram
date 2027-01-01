@@ -101,8 +101,11 @@ public final class Folder42ArchiveManager {
                         removeChatFromArchive(dialogId);
                         continue;
                     }
-                    if (dialogId < 0 && !ChatObject.isInChat(
-                            MessagesController.getInstance(account).getChat(-dialogId))) {
+                    // Secret-chat dialog IDs are negative too, but they are not
+                    // regular group IDs and must not be rejected by the membership check.
+                    if (!DialogObject.isEncryptedDialog(dialogId) && dialogId < 0 &&
+                            !ChatObject.isInChat(
+                                    MessagesController.getInstance(account).getChat(-dialogId))) {
                         continue;
                     }
 
@@ -611,7 +614,8 @@ public final class Folder42ArchiveManager {
     private static boolean isUnavailableExpiredMedia(TLRPC.Message message) {
         if (message == null) return false;
         TLRPC.MessageMedia media = MessageObject.getMedia(message);
-        if (media == null || media.ttl_seconds == 0) return false;
+        // Expiry can be stored on Message.ttl instead of MessageMedia.ttl_seconds.
+        if (media == null || (media.ttl_seconds == 0 && message.ttl <= 0)) return false;
         if (media.document != null) {
             return media.document instanceof TLRPC.TL_documentEmpty;
         }
