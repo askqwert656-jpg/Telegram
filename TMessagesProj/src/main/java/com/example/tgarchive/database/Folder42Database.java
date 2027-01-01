@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
  */
 @Database(
     entities = {ArchivedChatEntity.class, ArchivedMessageEntity.class, MessageEditEntity.class},
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 public abstract class Folder42Database extends RoomDatabase {
@@ -30,6 +30,13 @@ public abstract class Folder42Database extends RoomDatabase {
         public void migrate(SupportSQLiteDatabase database) {
             database.execSQL("ALTER TABLE folder42_messages ADD COLUMN archive_type INTEGER NOT NULL DEFAULT 0");
             database.execSQL("DROP INDEX IF EXISTS index_folder42_messages_chat_id_message_id");
+        }
+    };
+    private static final Migration MIGRATION_3_4 = new Migration(3, 4) {
+        @Override
+        public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_folder42_messages_chat_id_archive_type_message_id` ON `folder42_messages` (`chat_id`, `archive_type`, `message_id`)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_folder42_messages_date_record_id` ON `folder42_messages` (`date`, `record_id`)");
         }
     };
     private static volatile Folder42Database INSTANCE;
@@ -56,7 +63,7 @@ public abstract class Folder42Database extends RoomDatabase {
                         context.getApplicationContext(),
                         Folder42Database.class,
                         "potuzhnogram_folder_42.db"
-                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build();
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build();
                     INSTANCE = instance;
                 }
             }

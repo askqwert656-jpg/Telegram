@@ -16,7 +16,11 @@ import androidx.room.PrimaryKey;
         childColumns = "chat_id",
         onDelete = ForeignKey.CASCADE
     ),
-    indices = {@Index(value = "chat_id")}
+    indices = {
+        @Index(value = "chat_id"),
+        @Index(value = {"chat_id", "archive_type", "message_id"}),
+        @Index(value = {"date", "record_id"})
+    }
 )
 public class ArchivedMessageEntity {
     @PrimaryKey
