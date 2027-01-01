@@ -510,6 +510,13 @@ public final class Folder42ArchiveManager {
                     final boolean secretDialog = DialogObject.isEncryptedDialog(dialogId);
                     TLRPC.MessageMedia media = MessageObject.getMedia(message);
                     if (message.ttl <= 0 && (media == null || media.ttl_seconds <= 0)) continue;
+                    // TTL events use a direct database path, so enforce the same
+                    // joined-dialog boundary as ordinary automatic baselines.
+                    // Secret chats remain eligible for locally received/decrypted content.
+                    if (!secretDialog &&
+                            !MessagesStorage.getInstance(account).isFolder42DialogTracked(dialogId)) {
+                        continue;
+                    }
                     if (!secretDialog && isInStandardArchive(account, dialogId)) continue;
 
                     String chatId = String.valueOf(dialogId);
