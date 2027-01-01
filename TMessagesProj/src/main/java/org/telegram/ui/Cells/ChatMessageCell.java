@@ -9631,7 +9631,9 @@ currentPhotoFilterThumb = String.format(Locale.US, "%d_%d%s", w, h,
                                 } else {
                                     currentPhotoFilterThumb += "_b2";
                                 }
-                            } else {
+                            } else if (messageObject.hasMediaSpoilers()) {
+                                // Keep protected previews blurred, but do not blur ordinary
+                                // photo/video thumbnails before the user opens the attachment.
                                 currentPhotoFilterThumb += "_b";
                             }
                         }
