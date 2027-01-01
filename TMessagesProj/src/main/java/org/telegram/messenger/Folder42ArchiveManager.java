@@ -45,6 +45,60 @@ public final class Folder42ArchiveManager {
     private Folder42ArchiveManager() {
     }
 
+    /**
+     * Requeues a small batch of unfinished media saves after process restart.
+     * The source is read only from the local Telegram message database; this does
+     * not search public chats or bypass secret-chat/view-once protections.
+     */
+    public static void resumePendingMediaArchives(int account) {
+        if (ApplicationLoader.applicationContext == null ||
+                account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT ||
+                !UserConfig.getInstance(account).isClientActivated()) {
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                Folder42Database db = Folder42Database.getInstance(
+                        ApplicationLoader.applicationContext.getApplicationContext());
+                List<ArchivedMessageEntity> pending = db.folder42Dao().getPendingMediaMessages();
+                if (pending == null || pending.isEmpty()) return;
+
+                MessagesStorage storage = MessagesStorage.getInstance(account);
+                for (ArchivedMessageEntity row : pending) {
+                    if (row == null || TextUtils.isEmpty(row.chatId) || row.messageId <= 0) continue;
+                    final long dialogId;
+                    try {
+                        dialogId = Long.parseLong(row.chatId);
+                    } catch (NumberFormatException error) {
+                        FileLog.e(error);
+                        continue;
+                    }
+                    if (dialogId == 0) continue;
+                    if (!DialogObject.isEncryptedDialog(dialogId) && isInStandardArchive(account, dialogId)) {
+                        removeChatFromArchive(dialogId);
+                        continue;
+                    }
+                    if (dialogId < 0 && !ChatObject.isInChat(
+                            MessagesController.getInstance(account).getChat(-dialogId))) {
+                        continue;
+                    }
+
+                    storage.getFolder42MessageForRecovery(dialogId, row.messageId, message -> {
+                        if (message == null || message.id <= 0 ||
+                                MessageObject.getMedia(message) == null ||
+                                isUnavailableExpiredMedia(message)) {
+                            return;
+                        }
+                        scheduleMediaArchive(account, dialogId, row.chatId,
+                                row.messageId, message, row.archiveType);
+                    });
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
     public static int getRetentionDays(android.content.Context context) {
         return context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getInt(KEY_RETENTION_DAYS, 0);
     }
