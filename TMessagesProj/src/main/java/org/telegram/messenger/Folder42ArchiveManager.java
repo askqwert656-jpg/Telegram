@@ -528,17 +528,21 @@ public final class Folder42ArchiveManager {
                 }
 
                 if (!mediaTasks.isEmpty()) {
-                    try {
-                        CompletableFuture.allOf(mediaTasks.toArray(new CompletableFuture<?>[0])).join();
-                        for (int i = 0; i < mediaTasks.size(); i++) {
-                            if (mediaCopyRequired.get(i) &&
-                                    !isArchivedMediaSaved(mediaTasks.get(i).getNow(null))) {
-                                allowCompletion = false;
-                            }
+                    // Wait for all copy attempts, but let secret-chat expiry continue
+                    // when no local decrypted source was available. Cloud TTL copies
+                    // still block Telegram cleanup until a complete archive exists.
+                    CompletableFuture.allOf(mediaTasks.toArray(new CompletableFuture<?>[0]))
+                            .handle((ignored, error) -> null).join();
+                    for (int i = 0; i < mediaTasks.size(); i++) {
+                        String result = null;
+                        try {
+                            result = mediaTasks.get(i).getNow(null);
+                        } catch (Throwable error) {
+                            FileLog.e(error);
                         }
-                    } catch (Throwable error) {
-                        FileLog.e(error);
-                        allowCompletion = false;
+                        if (mediaCopyRequired.get(i) && !isArchivedMediaSaved(result)) {
+                            allowCompletion = false;
+                        }
                     }
                 }
                 if (!allowCompletion) {
