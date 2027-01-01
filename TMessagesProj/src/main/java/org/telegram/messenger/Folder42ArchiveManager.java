@@ -425,6 +425,10 @@ public final class Folder42ArchiveManager {
                 }
                 if (!savedMessages.isEmpty()) {
                     BackupAgent.requestBackup();
+                    // Refresh Folder 42 only after deleted_at and media_metadata have
+                    // both been committed, so the adapter cannot query too early.
+                    AndroidUtilities.runOnUIThread(() ->
+                            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
                 }
             } catch (Throwable error) {
                 FileLog.e(error);
