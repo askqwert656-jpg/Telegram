@@ -35,7 +35,7 @@ public interface Folder42Dao {
     @Query("SELECT * FROM folder42_chats WHERE chat_id = :chatId LIMIT 1")
     ArchivedChatEntity getChat(String chatId);
 
-    @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 0 AND (deleted_at IS NOT NULL OR edited_at > 0) ORDER BY date DESC, message_id DESC")
+    @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 0 AND (deleted_at IS NOT NULL OR edited_at > 0) ORDER BY CASE WHEN deleted_at IS NOT NULL THEN deleted_at WHEN edited_at > 0 THEN edited_at ELSE date * 1000 END DESC, message_id DESC")
     List<ArchivedMessageEntity> getMessages(String chatId);
 
     @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND archive_type = 1 ORDER BY date ASC, message_id ASC")

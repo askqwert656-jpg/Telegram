@@ -744,9 +744,16 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
 
     private long getMessageTimestamp(ArchivedMessageEntity message) {
         if (message == null) return 0;
+        // Event rows are displayed by the time the edit/deletion happened,
+        // not by the original message creation date. Full-history rows keep
+        // their original Telegram timestamp.
         long timestamp = message.date;
-        if (timestamp <= 0) {
-            timestamp = message.deletedAt != null ? message.deletedAt : message.editedAt;
+        if (message.archiveType == 0) {
+            if (message.deletedAt != null && message.deletedAt > 0) {
+                timestamp = message.deletedAt;
+            } else if (message.editedAt > 0) {
+                timestamp = message.editedAt;
+            }
         }
         if (timestamp <= 0) return 0;
         // Telegram message dates are Unix seconds; local event timestamps are milliseconds.
