@@ -743,8 +743,21 @@ public class TranscribeButton {
                             }
                         }
 
-                        text = "";
-                        isFinal = true;
+                        // A failed request is not a successful empty transcription.
+                        // Release the pending state and leave the button available for retry.
+                        if (BuildVars.LOGS_ENABLED) {
+                            FileLog.d("Transcription request failed: " + (err == null ? "unknown response" : err.text));
+                        }
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (transcribeOperationsByDialogPosition != null) {
+                                transcribeOperationsByDialogPosition.remove((Integer) reqInfoHash(messageObject));
+                            }
+                            messageObject.messageOwner.voiceTranscriptionOpen = false;
+                            MessagesStorage.getInstance(account).updateMessageVoiceTranscriptionOpen(dialogId, messageId, messageObject.messageOwner);
+                            NotificationCenter.getInstance(account).postNotificationName(
+                                    NotificationCenter.voiceTranscriptionUpdate, messageObject, null, null, (Boolean) false, null);
+                        });
+                        return;
                     }
                     final String finalText = text;
                     final long finalId = id;
