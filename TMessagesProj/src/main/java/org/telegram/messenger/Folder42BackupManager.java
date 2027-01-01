@@ -357,7 +357,7 @@ public final class Folder42BackupManager {
             throws IOException {
         if (value == null || value.length() == 0 ||
                 "not_downloaded".equals(value) || "not_saved".equals(value) ||
-                "not_supported".equals(value)) {
+                "not_supported".equals(value) || "cleared".equals(value)) {
             return;
         }
         int marker = value.indexOf("/folder42_media/");
