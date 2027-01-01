@@ -1036,6 +1036,13 @@ public final class Folder42ArchiveManager {
             }
         }
 
+        // Unsupported media types cannot become downloadable later. Mark them as
+        // terminal so they do not occupy the pending-media retry queue on every launch.
+        // Keep retryable document/photo failures as not_downloaded below.
+        if (!canDownload && !isCompleteLocalMediaFile(source, expectedFileSize)) {
+            return mediaType + "|not_supported";
+        }
+
         File root = new File(ApplicationLoader.applicationContext.getFilesDir(), "folder42_media/" + dialogId);
         if (!root.exists() && !root.mkdirs()) {
             return mediaType + "|not_saved";
