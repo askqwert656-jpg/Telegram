@@ -891,7 +891,12 @@ public final class Folder42ArchiveManager {
                         // Keep Telegram's embedded low-resolution preview as a last
                         // resort; it is better than an empty bubble when no full thumb
                         // has reached the local cache yet.
-                        bitmap = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                        Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                        if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
+                            bitmap = stripped;
+                        } else if (stripped != null) {
+                            stripped.recycle();
+                        }
                     }
                     if (bitmap != null) break;
                 }
@@ -912,7 +917,12 @@ public final class Folder42ArchiveManager {
                         // Keep Telegram's embedded low-resolution preview as a last
                         // resort; it is better than an empty bubble when no full thumb
                         // has reached the local cache yet.
-                        bitmap = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                        Bitmap stripped = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                        if (stripped != null && stripped.getWidth() > 1 && stripped.getHeight() > 1) {
+                            bitmap = stripped;
+                        } else if (stripped != null) {
+                            stripped.recycle();
+                        }
                     }
                     if (bitmap != null) break;
                 }
