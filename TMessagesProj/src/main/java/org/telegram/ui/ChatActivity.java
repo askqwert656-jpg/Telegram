@@ -16286,8 +16286,8 @@ public class ChatActivity extends BaseFragment implements
         final boolean delete = messageTtl != 0x7fffffff;
         final int ttl = messageTtl == 0x7fffffff ? 0 : messageTtl;
         Runnable readAction = () -> {
-            owner.destroyTime = ttl + getConnectionsManager().getCurrentTime();
             Runnable markReadAction = () -> {
+                owner.destroyTime = ttl + getConnectionsManager().getCurrentTime();
                 if (currentEncryptedChat != null) {
                     getMessagesController().markMessageAsRead(dialog_id, owner.random_id, ttl);
                 } else {
@@ -16315,14 +16315,16 @@ public class ChatActivity extends BaseFragment implements
         if (messageTtl != 0x7fffffff) {
             return null;
         }
-        final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
-        messageObject.forceExpired = true;
-        if (messageObject.isOutOwner() || !messageObject.isRoundOnce() && !messageObject.isVoiceOnce()) {
-            ArrayList<MessageObject> msgs = new ArrayList<>();
-            msgs.add(messageObject);
-            updateMessages(msgs, true);
-        }
-        return () -> getMessagesController().doDeleteShowOnceTask(taskId, dialog_id, messageObject.getId());
+        return () -> archiveTimedCloudMediaBeforeAction(messageObject, () -> {
+            final long taskId = getMessagesController().createDeleteShowOnceTask(dialog_id, messageObject.getId());
+            messageObject.forceExpired = true;
+            if (messageObject.isOutOwner() || !messageObject.isRoundOnce() && !messageObject.isVoiceOnce()) {
+                ArrayList<MessageObject> msgs = new ArrayList<>();
+                msgs.add(messageObject);
+                updateMessages(msgs, true);
+            }
+            getMessagesController().doDeleteShowOnceTask(taskId, dialog_id, messageObject.getId());
+        });
     }
 
     private void clearChatData(boolean full) {
