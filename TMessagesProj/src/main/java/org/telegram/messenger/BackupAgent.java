@@ -18,6 +18,10 @@ import java.io.IOException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class BackupAgent extends BackupAgentHelper {
 
@@ -37,7 +41,37 @@ public class BackupAgent extends BackupAgentHelper {
     @Override
     public void onBackup(ParcelFileDescriptor oldState, BackupDataOutput data,
                          ParcelFileDescriptor newState) throws IOException {
-        createArchiveSnapshot();
+        // Snapshot on the archive's serial executor so queued database writes and
+        // media copies finish before the ZIP is read. Never back up a half-written copy.
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicBoolean success = new AtomicBoolean(false);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Folder42ArchiveManager.runBackupOperation(ready -> {
+            try {
+                if (!ready) {
+                    throw new IOException("Folder 42 media tasks did not settle before backup");
+                }
+                createArchiveSnapshot();
+                success.set(true);
+            } catch (Throwable error) {
+                failure.set(error);
+                FileLog.e(error);
+            } finally {
+                completed.countDown();
+            }
+        });
+        try {
+            if (!completed.await(90, TimeUnit.SECONDS)) {
+                throw new IOException("Timed out while preparing Folder 42 backup");
+            }
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while preparing Folder 42 backup", error);
+        }
+        if (!success.get()) {
+            Throwable error = failure.get();
+            throw new IOException("Could not create a consistent Folder 42 backup", error);
+        }
         super.onBackup(oldState, data, newState);
     }
 
@@ -49,25 +83,87 @@ public class BackupAgent extends BackupAgentHelper {
     }
 
     private void createArchiveSnapshot() throws IOException {
-        // Room uses SQLite WAL. Checkpoint committed rows before copying the database.
+        // Require a completed WAL checkpoint before copying the main SQLite file.
         try {
             Cursor checkpoint = Folder42Database.getInstance(this)
                     .getOpenHelper().getWritableDatabase()
-                    .query("PRAGMA wal_checkpoint(FULL)");
-            checkpoint.close();
-        } catch (Exception e) {
-            FileLog.e(e);
+                    .query("PRAGMA wal_checkpoint(TRUNCATE)");
+            try {
+                if (!checkpoint.moveToFirst() || checkpoint.getInt(0) != 0) {
+                    throw new IOException("Folder 42 database is busy; backup was not created");
+                }
+            } finally {
+                checkpoint.close();
+            }
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("Could not checkpoint Folder 42 database", error);
         }
 
         File snapshot = new File(getFilesDir(), ARCHIVE_SNAPSHOT);
+        File temporary = new File(getFilesDir(), ARCHIVE_SNAPSHOT + ".tmp");
+        File previous = new File(getFilesDir(), ARCHIVE_SNAPSHOT + ".previous");
         File database = getDatabasePath(DATABASE_NAME);
         File mediaRoot = new File(getFilesDir(), "folder42_media");
-        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(snapshot))) {
-            if (database.isFile()) {
-                addFile(zip, database, "databases/" + DATABASE_NAME);
-            }
-            addDirectory(zip, mediaRoot, "files/folder42_media/");
+        if (!database.isFile() || database.length() == 0) {
+            throw new IOException("Folder 42 database is missing; backup was not created");
         }
+
+        deleteFileOrDirectory(temporary);
+        deleteFileOrDirectory(previous);
+        boolean previousMoved = false;
+        try {
+            try (FileOutputStream fileOutput = new FileOutputStream(temporary);
+                 ZipOutputStream zip = new ZipOutputStream(fileOutput)) {
+                addFile(zip, database, "databases/" + DATABASE_NAME);
+                addDirectory(zip, mediaRoot, "files/folder42_media/");
+                zip.finish();
+                zip.flush();
+                fileOutput.getFD().sync();
+            }
+
+            // Swap the completed snapshot into place only after the ZIP is fully
+            // written and synced. Preserve the previous backup if the rename fails.
+            if (snapshot.exists()) {
+                if (!snapshot.renameTo(previous)) {
+                    throw new IOException("Could not preserve the previous Folder 42 backup");
+                }
+                previousMoved = true;
+            }
+            if (!temporary.renameTo(snapshot)) {
+                if (previousMoved) {
+                    previous.renameTo(snapshot);
+                    previousMoved = false;
+                }
+                throw new IOException("Could not finalize the Folder 42 backup snapshot");
+            }
+            deleteFileOrDirectory(previous);
+        } catch (IOException error) {
+            deleteFileOrDirectory(temporary);
+            if (previousMoved && previous.exists() && !snapshot.exists()) {
+                previous.renameTo(snapshot);
+            }
+            throw error;
+        } catch (Throwable error) {
+            deleteFileOrDirectory(temporary);
+            if (previousMoved && previous.exists() && !snapshot.exists()) {
+                previous.renameTo(snapshot);
+            }
+            throw new IOException("Could not write Folder 42 backup snapshot", error);
+        }
+    }
+
+    private static void deleteFileOrDirectory(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteFileOrDirectory(child);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     private static void addDirectory(ZipOutputStream zip, File directory,
@@ -78,7 +174,8 @@ public class BackupAgent extends BackupAgentHelper {
         for (File child : children) {
             if (child.isDirectory()) {
                 addDirectory(zip, child, entryPrefix + child.getName() + "/");
-            } else if (child.isFile()) {
+            } else if (child.isFile() && !child.getName().endsWith(".tmp") &&
+                    !child.getName().endsWith(".restore_tmp")) {
                 addFile(zip, child, entryPrefix + child.getName());
             }
         }
