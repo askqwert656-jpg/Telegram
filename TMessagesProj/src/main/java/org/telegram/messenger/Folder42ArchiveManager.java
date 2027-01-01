@@ -138,7 +138,7 @@ public final class Folder42ArchiveManager {
                     storage.getFolder42MessageForRecovery(dialogId, row.messageId, message ->
                             executor.execute(() -> {
                                 try {
-                                    if (message != null && message.id > 0 &&
+                                    if (message != null && message.id == row.messageId &&
                                             MessageObject.getMedia(message) != null &&
                                             !isUnavailableExpiredMedia(message)) {
                                         scheduleMediaArchive(account, dialogId, row.chatId,
