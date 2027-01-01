@@ -430,6 +430,13 @@ public final class Folder42ArchiveManager {
         final String initialMediaMetadata = mediaType == null ? null : mediaType + "|not_downloaded";
         executor.execute(() -> {
             try {
+                // Enforce dialog membership at the archive boundary as well as at callers.
+                // Search results and public previews can be cached in messages_v2, but they
+                // are not chats the user joined/opened and must never create Folder 42 rows.
+                if (!DialogObject.isEncryptedDialog(dialogId) &&
+                        !MessagesStorage.getInstance(account).isFolder42DialogTracked(dialogId)) {
+                    return;
+                }
                 if (isInStandardArchive(account, dialogId)) return;
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 cleanupExpiredMessagesNow(db);
