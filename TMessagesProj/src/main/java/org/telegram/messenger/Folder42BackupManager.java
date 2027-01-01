@@ -116,6 +116,13 @@ public final class Folder42BackupManager {
             throw new IOException("Folder 42 database does not exist");
         }
 
+        // Validate every media path stored in the database against the live media tree
+        // before exporting. This prevents a valid-looking ZIP from being created when
+        // a message row points to an attachment that has already disappeared.
+        File mediaRoot = new File(context.getFilesDir(), MEDIA_DIRECTORY);
+        String mediaPathPrefix = mediaRoot.getAbsolutePath() + File.separator;
+        validateAndRebaseDatabase(databaseFile, mediaPathPrefix, mediaRoot);
+
         File temporaryZip = File.createTempFile("folder42-", ".zip", context.getCacheDir());
         try {
             JSONArray manifestFiles = new JSONArray();
@@ -126,7 +133,6 @@ public final class Folder42BackupManager {
                 addOptionalFile(zip, new File(databaseFile.getAbsolutePath() + "-shm"),
                         "databases/" + DATABASE_NAME + "-shm", manifestFiles);
 
-                File mediaRoot = new File(context.getFilesDir(), MEDIA_DIRECTORY);
                 addDirectory(zip, mediaRoot, "files/" + MEDIA_DIRECTORY + "/", manifestFiles);
 
                 JSONObject manifest = new JSONObject();
@@ -177,7 +183,9 @@ public final class Folder42BackupManager {
         for (File child : children) {
             if (child.isDirectory()) {
                 addDirectory(zip, child, prefix + child.getName() + "/", manifest);
-            } else if (child.isFile() && !child.getName().endsWith(".tmp")) {
+            } else if (child.isFile() && !child.getName().endsWith(".tmp") &&
+                    !child.getName().endsWith(".restore_tmp") &&
+                    !child.getName().endsWith(".decrypt.tmp")) {
                 addFile(zip, child, prefix + child.getName(), manifest);
             }
         }
