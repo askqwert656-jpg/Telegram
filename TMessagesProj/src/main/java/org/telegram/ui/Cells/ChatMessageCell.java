@@ -8156,7 +8156,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             int w = (int) (width / AndroidUtilities.density);
                             int h = (int) (height / AndroidUtilities.density);
                             currentPhotoFilter = String.format(Locale.US, "%d_%d", w, h);
-                            currentPhotoFilterThumb = String.format(Locale.US, "%d_%d_b", w, h);
+                            // Keep ordinary media previews sharp. Preserve Telegram blur for protected
+// media such as spoilers, sensitive content, paid previews and timed media.
+currentPhotoFilterThumb = String.format(Locale.US, "%d_%d%s", w, h,
+        currentMessageObject != null && currentMessageObject.hasMediaSpoilers() ? "_b" : "");
 
                             if (emoji_id != 0) {
                                 photoImage.setImageBitmap(new AnimatedEmojiDrawable(AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES_LARGE, currentAccount, emoji_id));
