@@ -137,6 +137,51 @@ public final class Folder42ArchiveManager {
         return true;
     }
 
+    /**
+     * Removes abandoned temporary media files left by a process death or interrupted
+     * copy. The archive queue waits until active media writers have settled first,
+     * and a one-day age threshold protects any recent/in-progress work.
+     */
+    public static void cleanupStaleTemporaryMediaFiles(android.content.Context context) {
+        if (context == null) return;
+        final android.content.Context appContext = context.getApplicationContext();
+        executor.execute(() -> {
+            try {
+                if (!awaitMediaTasks()) return;
+                long cutoff = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
+                cleanupStaleTemporaryMediaFiles(
+                        new File(appContext.getFilesDir(), "folder42_media"), cutoff);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
+    private static void cleanupStaleTemporaryMediaFiles(File directory, long cutoff) {
+        if (directory == null || !directory.isDirectory()) return;
+        File[] children = directory.listFiles();
+        if (children == null) return;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                cleanupStaleTemporaryMediaFiles(child, cutoff);
+                File[] remaining = child.listFiles();
+                if (remaining != null && remaining.length == 0) {
+                    //noinspection ResultOfMethodCallIgnored
+                    child.delete();
+                }
+            } else if (child.isFile()) {
+                String name = child.getName();
+                boolean temporary = name.endsWith(".tmp") ||
+                        name.endsWith(".decrypt.tmp") ||
+                        name.endsWith(".restore_tmp");
+                if (temporary && child.lastModified() > 0 &&
+                        child.lastModified() <= cutoff && !child.delete()) {
+                    FileLog.w("Folder 42: could not remove stale temporary file " + child.getName());
+                }
+            }
+        }
+    }
+
     /** Deletes only Folder 42's saved attachment copies; text and edit/delete history remain. */
     public static void clearArchivedMedia(android.content.Context context, Utilities.Callback<Long> onDone) {
         if (context == null) {
