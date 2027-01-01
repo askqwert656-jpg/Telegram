@@ -264,8 +264,9 @@ public class ApplicationLoader extends Application {
             }
         }
 
-        // Replay FCM delete events journaled before a previous process was stopped.
+        // Replay FCM delete events and interrupted media copies from the previous process.
         Folder42ArchiveManager.replayPendingDeleteEvents();
+        Folder42ArchiveManager.resumePendingMediaArchives(UserConfig.selectedAccount);
 
         ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
         app.initPushServices();
