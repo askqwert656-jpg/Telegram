@@ -11201,7 +11201,8 @@ currentPhotoFilterThumb = String.format(Locale.US, "%d_%d%s", w, h,
                 currentMessageObject.isVoice() ||
                 currentMessageObject.isRoundVideo()
             ) && currentMessageObject.messageOwner != null && !(MessageObject.getMedia(currentMessageObject.messageOwner) instanceof TLRPC.TL_messageMediaWebPage) &&
-            (currentMessageObject.messageOwner.media == null || currentMessageObject.messageOwner.media.ttl_seconds == 0)
+            (currentMessageObject.messageOwner.media == null || currentMessageObject.messageOwner.media.ttl_seconds == 0) &&
+            currentMessageObject.messageOwner.ttl <= 0
         );
         updateSeekBarWaveformWidth(null);
     }
