@@ -560,6 +560,9 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
         super.onResume();
         updateLocalizedUi();
         if (adapter != null) {
+            // Retry interrupted media copies when Folder 42 is opened again.
+            // This is a background, bounded recovery pass and does not block the UI.
+            org.telegram.messenger.Folder42ArchiveManager.resumePendingMediaArchives(currentAccount);
             loadChats();
         }
     }
