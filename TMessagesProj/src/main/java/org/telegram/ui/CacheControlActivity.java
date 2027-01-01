@@ -162,6 +162,7 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
     private long databaseSize = -1;
     private long folder42MediaSize;
     private long folder42DatabaseSize;
+    private long appPrivateDataSize;
     private long cacheSize = -1, cacheEmojiSize = -1, cacheTempSize = -1;
     private long documentsSize = -1;
     private long audioSize = -1;
@@ -384,6 +385,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             if (appContext != null) {
                 folder42MediaSize = Folder42ArchiveManager.getArchivedMediaSizeBytes(appContext);
                 folder42DatabaseSize = Folder42ArchiveManager.getDatabaseStorageSizeBytes(appContext);
+                String dataDirectory = appContext.getApplicationInfo().dataDir;
+                appPrivateDataSize = getRecursiveDirectorySize(dataDirectory == null ? null : new File(dataDirectory));
             }
             if (canceled) {
                 return;
@@ -776,6 +779,11 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             sectionsEndRow = -1;
         }
 
+        itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.AppPrivateStorageTitle), null));
+        itemInners.add(ItemInner.asInfo(LocaleController.formatString(
+                R.string.AppPrivateStorageSummary,
+                AndroidUtilities.formatFileSize(appPrivateDataSize))));
+
         long folder42TotalSize = folder42MediaSize + folder42DatabaseSize;
         itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.Folder42StorageTitle), null));
         itemInners.add(ItemInner.asInfo(LocaleController.formatString(
@@ -853,6 +861,28 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             size += dir.length();
         }
         return size;
+    }
+
+    private static long getRecursiveDirectorySize(File file) {
+        if (file == null || !file.exists()) {
+            return 0;
+        }
+        if (file.isFile()) {
+            return file.length();
+        }
+        File[] children = file.listFiles();
+        if (children == null) {
+            return 0;
+        }
+        long total = 0;
+        for (File child : children) {
+            long childSize = getRecursiveDirectorySize(child);
+            if (Long.MAX_VALUE - total < childSize) {
+                return Long.MAX_VALUE;
+            }
+            total += childSize;
+        }
+        return total;
     }
 
     private void cleanupFolders(Utilities.Callback2<Float, Boolean> onProgress, Runnable onDone) {
