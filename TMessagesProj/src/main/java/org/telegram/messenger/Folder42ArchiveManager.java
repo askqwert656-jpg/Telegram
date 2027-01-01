@@ -441,11 +441,13 @@ public final class Folder42ArchiveManager {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 cleanupExpiredMessagesNow(db);
                 final boolean[] changed = {false};
+                final boolean[] mediaWasCleared = {false};
                 db.runInTransaction(() -> {
                     long now = System.currentTimeMillis();
                     db.folder42Dao().insertChat(new ArchivedChatEntity(
                             chatId, safeTitle, chatType, now, now, false));
                     ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, messageId);
+                    mediaWasCleared[0] = previous != null && isArchivedMediaCleared(previous.mediaMetadata);
                     if (previous == null) {
                         db.folder42Dao().insertMessage(new ArchivedMessageEntity(
                                 chatId + ":" + messageId, chatId, messageId, senderId, safeText,
@@ -461,7 +463,8 @@ public final class Folder42ArchiveManager {
                         changed[0] = true;
                     }
                 });
-                if (mediaType != null && !isUnavailableExpiredMedia(sourceMessage)) {
+                if (mediaType != null && !mediaWasCleared[0] &&
+                        !isUnavailableExpiredMedia(sourceMessage)) {
                     scheduleAutomaticMediaArchive(account, dialogId, chatId, messageId, sourceMessage);
                 }
                 BackupAgent.requestBackup();
@@ -561,6 +564,7 @@ public final class Folder42ArchiveManager {
                     final String savedBody = body;
                     final String savedMediaMetadata = initialMediaMetadata;
                     final int savedMessageDate = message.date;
+                    final boolean[] mediaWasCleared = {false};
                     db.runInTransaction(() -> {
                         long now = System.currentTimeMillis();
                         db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
@@ -568,12 +572,13 @@ public final class Folder42ArchiveManager {
                         ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, savedMessageId);
                         boolean mediaAlreadySaved = previous != null &&
                                 isArchivedMediaSaved(previous.mediaMetadata, message);
+                        mediaWasCleared[0] = previous != null && isArchivedMediaCleared(previous.mediaMetadata);
                         if (previous == null) {
                             db.folder42Dao().insertMessage(new ArchivedMessageEntity(
                                     chatId + ":" + savedMessageId, chatId, savedMessageId, savedSenderId, savedBody,
                                     savedMessageDate, 0, null, savedMediaMetadata));
                         }
-                        if (media != null && !mediaAlreadySaved) {
+                        if (media != null && !mediaAlreadySaved && !mediaWasCleared[0]) {
                             // Secret-chat media is copied only when Telegram already has a local,
                             // decrypted source. A missing secret attachment must never delay Telegram's
                             // normal expiry cleanup; cloud TTL media keeps the existing completion guard.
@@ -897,6 +902,12 @@ public final class Folder42ArchiveManager {
             }
         }
         return true;
+    }
+
+    private static boolean isArchivedMediaCleared(String metadata) {
+        if (TextUtils.isEmpty(metadata)) return false;
+        String[] parts = metadata.split("\\|", 3);
+        return parts.length >= 2 && "cleared".equals(parts[1]);
     }
 
     private static boolean isArchivedMediaSaved(String metadata) {
