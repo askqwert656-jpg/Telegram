@@ -283,12 +283,12 @@ public class MessagesStorage extends BaseController {
         if (cacheFile != null) {
             size += cacheFile.length();
         }
-        if (shmCacheFile != null) {
+        if (walCacheFile != null && walCacheFile.exists()) {
+            size += walCacheFile.length();
+        }
+        if (shmCacheFile != null && shmCacheFile.exists()) {
             size += shmCacheFile.length();
         }
-        /*if (walCacheFile != null) {
-            size += walCacheFile.length();
-        }*/
         return size;
     }
 
