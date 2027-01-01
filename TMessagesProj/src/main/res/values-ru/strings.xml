@@ -301,6 +301,7 @@
     <string name="Folder42Sender">Отправитель: </string>
     <string name="Folder42AttachmentSaved">Вложение сохранено отдельно.</string>
     <string name="Folder42AttachmentNotDownloaded">Вложение не удалось загрузить при создании копии.</string>
+    <string name="Folder42AttachmentCleared">Копия вложения очищена. Запись сообщения осталась в Папке № 42.</string>
     <string name="Folder42PreviewOnly">Миниатюра из Telegram сохранена. Полный файл с таймером отсутствовал в локальном кеше.</string>
     <string name="Folder42SaveAvailableCopyDescription">Сохранить доступные сообщения в Папку № 42</string>
     <string name="Folder42NoLocalMessages">Нет доступных на устройстве сообщений для сохранения.</string>

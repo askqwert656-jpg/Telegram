@@ -669,7 +669,10 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                     String details = LocaleController.getString("Folder42Sender", R.string.Folder42Sender) + author + "\n\n" + getLocalizedMessageText(message);
                     if (mediaPath != null) {
                         details += "\n\n" + LocaleController.getString("Folder42AttachmentSaved", R.string.Folder42AttachmentSaved);
-                    } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
+                    } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|cleared")) {
+                    holder.media.setText(LocaleController.getString("Folder42AttachmentCleared", R.string.Folder42AttachmentCleared));
+                    holder.media.setVisibility(View.VISIBLE);
+                } else if (message.mediaMetadata != null && message.mediaMetadata.contains("|not_downloaded")) {
                         details += "\n\n" + LocaleController.getString("Folder42AttachmentNotDownloaded", R.string.Folder42AttachmentNotDownloaded);
                     }
                     AlertDialog.Builder dialog = new AlertDialog.Builder(context)
