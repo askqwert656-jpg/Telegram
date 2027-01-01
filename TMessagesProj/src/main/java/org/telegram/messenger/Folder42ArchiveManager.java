@@ -505,7 +505,7 @@ public final class Folder42ArchiveManager {
                         MessageObject.isRoundVideoMessage(message));
         if (needsVisualPreview) {
             String previewPath = parts.length >= 3 ? parts[2] : null;
-            if (TextUtils.isEmpty(previewPath) || !new File(previewPath).isFile()) {
+            if (TextUtils.isEmpty(previewPath) || (!new File(previewPath).isFile() || new File(previewPath).length() <= 0)) {
                 return false;
             }
         }
@@ -886,6 +886,13 @@ public final class Folder42ArchiveManager {
                     if (bitmap == null) {
                         bitmap = decodeCachedFolder42Thumbnail(account, size);
                     }
+                    if (bitmap == null && size instanceof TLRPC.TL_photoStrippedSize &&
+                            size.bytes != null && size.bytes.length > 0) {
+                        // Keep Telegram's embedded low-resolution preview as a last
+                        // resort; it is better than an empty bubble when no full thumb
+                        // has reached the local cache yet.
+                        bitmap = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
+                    }
                     if (bitmap != null) break;
                 }
             }
@@ -899,6 +906,13 @@ public final class Folder42ArchiveManager {
                     }
                     if (bitmap == null) {
                         bitmap = decodeCachedFolder42Thumbnail(account, size);
+                    }
+                    if (bitmap == null && size instanceof TLRPC.TL_photoStrippedSize &&
+                            size.bytes != null && size.bytes.length > 0) {
+                        // Keep Telegram's embedded low-resolution preview as a last
+                        // resort; it is better than an empty bubble when no full thumb
+                        // has reached the local cache yet.
+                        bitmap = ImageLoader.getStrippedPhotoBitmap(size.bytes, null);
                     }
                     if (bitmap != null) break;
                 }
