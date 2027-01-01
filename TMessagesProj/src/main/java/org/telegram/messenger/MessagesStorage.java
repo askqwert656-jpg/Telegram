@@ -12145,7 +12145,8 @@ public class MessagesStorage extends BaseController {
      */
     public void getFolder42MessageForRecovery(long dialogId, long messageId,
                                               Folder42MessageRecoveryCallback callback) {
-        if (dialogId == 0 || messageId <= 0 || callback == null) {
+        if (dialogId == 0 || messageId == 0 ||
+                (messageId < 0 && !DialogObject.isEncryptedDialog(dialogId)) || callback == null) {
             if (callback != null) callback.onLoaded(null);
             return;
         }

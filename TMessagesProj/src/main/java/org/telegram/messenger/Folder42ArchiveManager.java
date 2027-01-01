@@ -88,7 +88,7 @@ public final class Folder42ArchiveManager {
 
                 MessagesStorage storage = MessagesStorage.getInstance(account);
                 for (ArchivedMessageEntity row : pending) {
-                    if (row == null || TextUtils.isEmpty(row.chatId) || row.messageId <= 0) continue;
+                    if (row == null || TextUtils.isEmpty(row.chatId) || row.messageId == 0) continue;
                     final long dialogId;
                     try {
                         dialogId = Long.parseLong(row.chatId);
@@ -96,7 +96,8 @@ public final class Folder42ArchiveManager {
                         FileLog.e(error);
                         continue;
                     }
-                    if (dialogId == 0) continue;
+                    if (dialogId == 0 ||
+                            (row.messageId < 0 && !DialogObject.isEncryptedDialog(dialogId))) continue;
                     if (!DialogObject.isEncryptedDialog(dialogId) && isInStandardArchive(account, dialogId)) {
                         removeChatFromArchive(dialogId);
                         continue;
@@ -887,10 +888,10 @@ public final class Folder42ArchiveManager {
         }
 
         // If the original cached file is not present yet, ask Telegram's FileLoader
-        // to cache it before TTL cleanup. Secret-chat TTL files are only copied when
-        // already available and naturally decrypted by Telegram.
+        // to cache it before TTL cleanup. Secret-chat media is always local-only:
+        // copy only an attachment Telegram has already received and decrypted.
         if (!isCompleteLocalMediaFile(source, expectedFileSize) &&
-                canDownload && !secretTimedMedia) {
+                canDownload && !DialogObject.isEncryptedDialog(dialogId)) {
             try {
                 if (document != null) {
                     FileLoader.getInstance(account).loadFile(document, message, 1, cacheType);

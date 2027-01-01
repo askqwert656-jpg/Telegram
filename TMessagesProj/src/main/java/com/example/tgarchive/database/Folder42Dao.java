@@ -49,10 +49,10 @@ public interface Folder42Dao {
 
     // Count and page unfinished media saves so a permanently unavailable item
     // cannot keep newer or older recoverable messages out of the retry window.
-    @Query("SELECT COUNT(*) FROM folder42_messages WHERE message_id > 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%')")
+    @Query("SELECT COUNT(*) FROM folder42_messages WHERE message_id != 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%')")
     int getPendingMediaMessageCount();
 
-    @Query("SELECT * FROM folder42_messages WHERE message_id > 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%') ORDER BY date DESC LIMIT :limit OFFSET :offset")
+    @Query("SELECT * FROM folder42_messages WHERE message_id != 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%') ORDER BY date DESC LIMIT :limit OFFSET :offset")
     List<ArchivedMessageEntity> getPendingMediaMessages(int limit, int offset);
 
     @Query("SELECT * FROM folder42_messages WHERE message_id = :messageId AND archive_type = 0")
