@@ -1448,6 +1448,63 @@ public final class Folder42ArchiveManager {
         });
     }
 
+
+    /**
+     * Records an edit only when Folder 42 already has the pre-edit message.
+     * Account identity is explicit so edits from secondary accounts cannot be
+     * mistaken for messages sent by the selected account.
+     */
+    public static void recordEditForAccount(int account, long dialogId, String chatTitle, int chatType,
+                                            long messageId, String newText, long messageDate, long editedAt) {
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT ||
+                dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) {
+            return;
+        }
+        final String chatId = String.valueOf(dialogId);
+        final String safeTitle = TextUtils.isEmpty(chatTitle)
+                ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId)
+                : chatTitle;
+        final String safeText = newText == null ? "" : newText;
+        executor.execute(() -> {
+            try {
+                if (isInStandardArchive(account, dialogId)) {
+                    removeChatFromArchive(dialogId);
+                    return;
+                }
+                awaitPendingMedia(chatId, messageId);
+                Folder42Database db = Folder42Database.getInstance(
+                        ApplicationLoader.applicationContext.getApplicationContext());
+                cleanupExpiredMessagesNow(db);
+                final boolean[] changed = {false};
+                final long ownUserId = UserConfig.getInstance(account).clientUserId;
+                db.runInTransaction(() -> {
+                    ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, messageId);
+                    // Never invent an event when the original message was not captured.
+                    if (previous == null || previous.archiveType != 0 ||
+                            (ownUserId > 0 && previous.senderId == ownUserId) ||
+                            TextUtils.equals(previous.text, safeText)) {
+                        return;
+                    }
+                    long eventTime = editedAt > 0 ? editedAt : System.currentTimeMillis();
+                    db.folder42Dao().activateChat(chatId, safeTitle, chatType, eventTime);
+                    String eventId = chatId + ":" + messageId + ":edit:" +
+                            eventTime + ":" + safeText.hashCode();
+                    db.folder42Dao().insertEdit(new MessageEditEntity(
+                            eventId, previous.recordId, previous.text, safeText, eventTime));
+                    db.folder42Dao().updateMessageText(chatId, messageId, safeText, eventTime);
+                    changed[0] = true;
+                });
+                if (changed[0]) {
+                    BackupAgent.requestBackup();
+                    Folder42Notifications.notifyMessageChanged(
+                            ApplicationLoader.applicationContext, safeTitle, false, dialogId, (int) messageId);
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
     public static void recordDeleteForAccount(int account, long dialogId, String chatTitle,
                                               int chatType, long messageId, long deletedAt) {
         if (dialogId == 0 || messageId == 0 ||
@@ -1456,6 +1513,73 @@ public final class Folder42ArchiveManager {
             try {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
                 recordDeleteNow(db, account, dialogId, chatTitle, chatType, messageId, deletedAt);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
+        });
+    }
+
+
+    /**
+     * Persist push deletions before processing them. If Android stops the process
+     * between the push callback and the Room update, replayPendingDeleteEvents()
+     * completes the same operation on the next launch.
+     */
+    public static void recordDeleteForAccountDurable(int account, long dialogId, String chatTitle,
+                                                     int chatType, long messageId, long deletedAt) {
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT ||
+                dialogId == 0 || messageId == 0 || ApplicationLoader.applicationContext == null) {
+            return;
+        }
+        final long eventTime = deletedAt > 0 ? deletedAt : System.currentTimeMillis();
+        final String eventId = account + ":" + dialogId + ":" + messageId + ":" + eventTime;
+        persistPendingDeleteEvent(eventId, account, dialogId, chatTitle, chatType, messageId, eventTime);
+        executor.execute(() -> processPendingDeleteEventNow(
+                eventId, account, dialogId, chatTitle, chatType, messageId, eventTime));
+    }
+
+    /**
+     * Resolve a message-id-only delete update against a unique locally archived
+     * conversation. Ambiguous IDs are ignored rather than deleting another chat's row.
+     */
+    public static void recordDeleteByMessageIdForAccount(int account, long messageId, long channelId,
+                                                         String chatTitle, int chatType) {
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT ||
+                messageId == 0 || ApplicationLoader.applicationContext == null) {
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                Folder42Database db = Folder42Database.getInstance(
+                        ApplicationLoader.applicationContext.getApplicationContext());
+                long dialogId;
+                String resolvedTitle = chatTitle;
+                int resolvedChatType = chatType;
+                if (channelId != 0) {
+                    dialogId = -channelId;
+                } else {
+                    List<ArchivedMessageEntity> matches = db.folder42Dao().getMessagesByMessageId(messageId);
+                    String matchedChatId = null;
+                    if (matches == null) return;
+                    for (ArchivedMessageEntity match : matches) {
+                        if (match == null || match.archiveType != 0) continue;
+                        if (matchedChatId == null) {
+                            matchedChatId = match.chatId;
+                        } else if (!matchedChatId.equals(match.chatId)) {
+                            // Same numeric message ID appears in more than one chat.
+                            return;
+                        }
+                    }
+                    if (TextUtils.isEmpty(matchedChatId)) return;
+                    dialogId = Long.parseLong(matchedChatId);
+                    ArchivedChatEntity chat = db.folder42Dao().getChat(matchedChatId);
+                    if (chat != null) {
+                        if (TextUtils.isEmpty(resolvedTitle)) resolvedTitle = chat.title;
+                        resolvedChatType = chat.chatType;
+                    }
+                }
+                recordDeleteNow(db, account, dialogId, resolvedTitle,
+                        resolvedChatType, messageId, System.currentTimeMillis());
             } catch (Throwable error) {
                 FileLog.e(error);
             }

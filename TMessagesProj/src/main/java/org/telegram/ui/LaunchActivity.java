@@ -7548,7 +7548,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             if (chatType == 2 && MessagesStorage.getInstance(account).isFolder42ArchivedChannel(dialogId)) {
                                 Folder42ArchiveManager.removeChatFromArchive(dialogId);
                             } else {
-                                Folder42ArchiveManager.recordEdit(dialogId, title, chatType,
+                                Folder42ArchiveManager.recordEditForAccount(account, dialogId, title, chatType,
                                         message.getId(), message.messageOwner.message,
                                         message.messageOwner.date, message.messageOwner.edit_date * 1000L);
                             }
@@ -7572,13 +7572,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                 if (chatType == 2 && MessagesStorage.getInstance(account).isFolder42ArchivedChannel(dialogId)) {
                                     Folder42ArchiveManager.removeChatFromArchive(dialogId);
                                 } else {
-                                    Folder42ArchiveManager.recordDelete(dialogId, title, chatType,
+                                    Folder42ArchiveManager.recordDeleteForAccount(account, dialogId, title, chatType,
                                             messageId, System.currentTimeMillis());
                                 }
                             } else if (channelId != 0 && MessagesStorage.getInstance(account).isFolder42ArchivedChannel(-channelId)) {
                                 Folder42ArchiveManager.removeChatFromArchive(-channelId);
                             } else {
-                                Folder42ArchiveManager.recordDeleteByMessageId(messageId, channelId, "", 0);
+                                Folder42ArchiveManager.recordDeleteByMessageIdForAccount(account, messageId, channelId, "", 0);
                             }
                         }
                     }
