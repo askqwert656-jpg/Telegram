@@ -14622,8 +14622,11 @@ public class MessagesStorage extends BaseController {
             String midsStr = TextUtils.join(",", mids);
             database.executeFast(String.format(Locale.US, "UPDATE messages_v2 SET read_state = read_state | 2 WHERE mid IN (%s) AND uid = %d", midsStr, dialogId)).stepThis().dispose();
             if (date != 0) {
+                // Do not filter only by messages_v2.ttl: view-once media can carry
+                // its expiry in MessageMedia.ttl_seconds while the DB ttl column is zero.
+                // Read the candidate messages first, then inspect both TL expiry fields.
                 cursor = database.queryFinalized(String.format(Locale.US,
-                        "SELECT data, mid, date, ttl FROM messages_v2 WHERE mid IN (%s) AND uid = %d AND ttl > 0",
+                        "SELECT data, mid, date, ttl FROM messages_v2 WHERE mid IN (%s) AND uid = %d",
                         midsStr, dialogId));
                 ArrayList<Integer> arrayList = null;
                 ArrayList<TLRPC.Message> expiringMessages = null;
@@ -14632,7 +14635,6 @@ public class MessagesStorage extends BaseController {
                         arrayList = new ArrayList<>();
                     }
                     int messageId = cursor.intValue(1);
-                    arrayList.add(messageId);
 
                     // Snapshot the original TL message and its attachment path before
                     // emptyMessagesMedia replaces its photo/document with an Empty object.
@@ -14649,10 +14651,22 @@ public class MessagesStorage extends BaseController {
                                     message.ttl = cursor.intValue(3);
                                 }
                                 message.readAttachPath(data, getUserConfig().clientUserId);
-                                if (expiringMessages == null) {
-                                    expiringMessages = new ArrayList<>();
+
+                                // Telegram stores expiry on either Message.ttl or
+                                // MessageMedia.ttl_seconds depending on the media type.
+                                TLRPC.MessageMedia media = MessageObject.getMedia(message);
+                                boolean hasExpiry = message.ttl > 0 ||
+                                        (media != null && media.ttl_seconds > 0);
+                                if (hasExpiry) {
+                                    if (arrayList == null) {
+                                        arrayList = new ArrayList<>();
+                                    }
+                                    arrayList.add(messageId);
+                                    if (expiringMessages == null) {
+                                        expiringMessages = new ArrayList<>();
+                                    }
+                                    expiringMessages.add(message);
                                 }
-                                expiringMessages.add(message);
                             }
                         } catch (Throwable error) {
                             FileLog.e(error);
