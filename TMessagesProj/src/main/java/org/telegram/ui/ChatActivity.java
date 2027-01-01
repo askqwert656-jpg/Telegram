@@ -16267,7 +16267,10 @@ public class ChatActivity extends BaseFragment implements
         }
         ArrayList<TLRPC.Message> expiringMessages = new ArrayList<>(1);
         expiringMessages.add(message);
-        Folder42ArchiveManager.saveExpiringMessagesBeforeBurn(currentAccount, expiringMessages, action);
+        // Archive workers run off the UI thread; restore Telegram's normal UI-thread
+        // callback semantics before touching MessageObject state or its viewer.
+        Folder42ArchiveManager.saveExpiringMessagesBeforeBurn(currentAccount, expiringMessages,
+                () -> AndroidUtilities.runOnUIThread(action));
     }
 
     private Runnable sendSecretMessageRead(MessageObject messageObject, boolean readNow) {
