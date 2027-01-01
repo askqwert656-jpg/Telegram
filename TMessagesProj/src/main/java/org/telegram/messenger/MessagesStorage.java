@@ -12111,6 +12111,17 @@ public class MessagesStorage extends BaseController {
      */
     public boolean isFolder42DialogTracked(long dialogId) {
         if (dialogId == 0 || database == null) return false;
+
+        // A public group/channel preview may create a cached dialogs row even
+        // though the user has not joined it. Such search/preview results must
+        // never become automatic Folder 42 history. Confirm membership first.
+        if (dialogId < 0) {
+            TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
+            if (!ChatObject.isInChat(chat)) {
+                return false;
+            }
+        }
+
         SQLiteCursor cursor = null;
         try {
             cursor = database.queryFinalized("SELECT 1 FROM dialogs WHERE did = " + dialogId + " LIMIT 1");
