@@ -37,6 +37,7 @@ public final class Folder42ArchiveManager {
     private static int activeMediaTasks;
     private static final String PREFS = "folder42_archive_settings";
     private static final String KEY_RETENTION_DAYS = "retention_days";
+    private static final String KEY_MEDIA_RECOVERY_OFFSET = "media_recovery_offset";
     private static final String PENDING_DELETE_PREFS = "folder42_pending_delete_events";
     private static final String KEY_PENDING_DELETE_EVENTS = "events";
     private static final Object pendingDeleteLock = new Object();
@@ -58,10 +59,32 @@ public final class Folder42ArchiveManager {
         }
         executor.execute(() -> {
             try {
-                Folder42Database db = Folder42Database.getInstance(
-                        ApplicationLoader.applicationContext.getApplicationContext());
-                List<ArchivedMessageEntity> pending = db.folder42Dao().getPendingMediaMessages();
-                if (pending == null || pending.isEmpty()) return;
+                android.content.Context appContext =
+                        ApplicationLoader.applicationContext.getApplicationContext();
+                Folder42Database db = Folder42Database.getInstance(appContext);
+                com.example.tgarchive.database.Folder42Dao dao = db.folder42Dao();
+
+                // Rotate through bounded pages. Failed/unavailable rows remain in the
+                // database, but no longer monopolize every retry pass.
+                int pendingCount = dao.getPendingMediaMessageCount();
+                android.content.SharedPreferences preferences =
+                        appContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+                if (pendingCount <= 0) {
+                    preferences.edit().putInt(KEY_MEDIA_RECOVERY_OFFSET, 0).apply();
+                    return;
+                }
+                int offset = Math.max(0, preferences.getInt(KEY_MEDIA_RECOVERY_OFFSET, 0));
+                if (offset >= pendingCount) offset = 0;
+                final int batchSize = 24;
+                List<ArchivedMessageEntity> pending =
+                        dao.getPendingMediaMessages(batchSize, offset);
+                if (pending == null || pending.isEmpty()) {
+                    preferences.edit().putInt(KEY_MEDIA_RECOVERY_OFFSET, 0).apply();
+                    return;
+                }
+                int nextOffset = offset + pending.size();
+                if (nextOffset >= pendingCount) nextOffset = 0;
+                preferences.edit().putInt(KEY_MEDIA_RECOVERY_OFFSET, nextOffset).apply();
 
                 MessagesStorage storage = MessagesStorage.getInstance(account);
                 for (ArchivedMessageEntity row : pending) {

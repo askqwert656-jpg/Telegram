@@ -47,9 +47,13 @@ public interface Folder42Dao {
     @Query("SELECT * FROM folder42_messages WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0 LIMIT 1")
     ArchivedMessageEntity getMessage(String chatId, long messageId);
 
-    // Recover media tasks that were interrupted when Android stopped the app process.
-    @Query("SELECT * FROM folder42_messages WHERE message_id > 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%') ORDER BY date DESC LIMIT 24")
-    List<ArchivedMessageEntity> getPendingMediaMessages();
+    // Count and page unfinished media saves so a permanently unavailable item
+    // cannot keep newer or older recoverable messages out of the retry window.
+    @Query("SELECT COUNT(*) FROM folder42_messages WHERE message_id > 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%')")
+    int getPendingMediaMessageCount();
+
+    @Query("SELECT * FROM folder42_messages WHERE message_id > 0 AND (media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%') ORDER BY date DESC LIMIT :limit OFFSET :offset")
+    List<ArchivedMessageEntity> getPendingMediaMessages(int limit, int offset);
 
     @Query("SELECT * FROM folder42_messages WHERE message_id = :messageId AND archive_type = 0")
     List<ArchivedMessageEntity> getMessagesByMessageId(long messageId);
