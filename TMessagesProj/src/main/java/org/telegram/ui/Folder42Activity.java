@@ -507,7 +507,10 @@ public class Folder42Activity extends BaseFragment implements NotificationCenter
 
     private void loadChats() {
         Context parent = getParentActivity();
-        if (parent != null) Folder42ArchiveManager.cleanupExpiredMessages(parent);
+        if (parent != null) {
+            Folder42ArchiveManager.cleanupExpiredMessages(parent);
+            Folder42ArchiveManager.cleanupStaleTemporaryMediaFiles(parent);
+        }
 
         // Folder 42 must exclude every dialog in Telegram's standard Archive,
         // not only broadcast channels. Keep the list in memory while database
