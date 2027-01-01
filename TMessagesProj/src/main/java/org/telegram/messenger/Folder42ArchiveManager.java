@@ -376,7 +376,7 @@ public final class Folder42ArchiveManager {
                                 chatId, savedTitle, savedType, now, now, true));
                         ArchivedMessageEntity previous = db.folder42Dao().getMessage(chatId, savedMessageId);
                         boolean mediaAlreadySaved = previous != null &&
-                                isArchivedMediaSaved(previous.mediaMetadata);
+                                isArchivedMediaSaved(previous.mediaMetadata, message);
                         if (previous == null) {
                             db.folder42Dao().insertMessage(new ArchivedMessageEntity(
                                     chatId + ":" + savedMessageId, chatId, savedMessageId, savedSenderId, savedBody,
@@ -481,6 +481,35 @@ public final class Folder42ArchiveManager {
     private static boolean isCompleteLocalMediaFile(File file, long expectedSize) {
         return file != null && file.isFile() && file.length() > 0 &&
                 (expectedSize <= 0 || file.length() >= expectedSize);
+    }
+
+    private static boolean isArchivedMediaSaved(String metadata, TLRPC.Message message) {
+        if (!isArchivedMediaSaved(metadata)) return false;
+        String[] parts = metadata.split("\\|", 3);
+        File archivedFile = new File(parts[1]);
+        TLRPC.MessageMedia media = MessageObject.getMedia(message);
+        long expectedSize = 0;
+        TLRPC.Document document = media != null ? media.document : null;
+        if (document != null) {
+            expectedSize = document.size;
+        } else if (media != null && media.photo != null && media.photo.sizes != null &&
+                !media.photo.sizes.isEmpty()) {
+            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(
+                    media.photo.sizes, AndroidUtilities.getPhotoSize(true), false, null, true);
+            if (size != null) expectedSize = size.size;
+        }
+        if (!isCompleteLocalMediaFile(archivedFile, expectedSize)) return false;
+
+        boolean needsVisualPreview = media != null &&
+                (media.photo != null || MessageObject.isVideoMessage(message) ||
+                        MessageObject.isRoundVideoMessage(message));
+        if (needsVisualPreview) {
+            String previewPath = parts.length >= 3 ? parts[2] : null;
+            if (TextUtils.isEmpty(previewPath) || !new File(previewPath).isFile()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isArchivedMediaSaved(String metadata) {
