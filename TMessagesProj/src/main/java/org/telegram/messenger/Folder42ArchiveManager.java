@@ -898,7 +898,7 @@ public final class Folder42ArchiveManager {
         if (parts.length < 2) return false;
         String path = parts[1];
         if (TextUtils.isEmpty(path) || "not_downloaded".equals(path) ||
-                "not_saved".equals(path) || "not_supported".equals(path)) {
+                "not_saved".equals(path) || "not_supported".equals(path) || "cleared".equals(path)) {
             return false;
         }
         File file = new File(path);
@@ -971,7 +971,7 @@ public final class Folder42ArchiveManager {
         for (int i = 1; i < parts.length; i++) {
             String path = parts[i];
             if (TextUtils.isEmpty(path) || "not_downloaded".equals(path) ||
-                    "not_saved".equals(path) || "not_supported".equals(path)) {
+                    "not_saved".equals(path) || "not_supported".equals(path) || "cleared".equals(path)) {
                 continue;
             }
             File file = new File(path);

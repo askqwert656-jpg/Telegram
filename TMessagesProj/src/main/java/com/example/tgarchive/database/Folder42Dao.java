@@ -64,13 +64,13 @@ public interface Folder42Dao {
     @Query("UPDATE folder42_messages SET text = :text, edited_at = :editedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int updateMessageText(String chatId, long messageId, String text, long editedAt);
 
-    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = :archiveType AND (media_metadata IS NULL OR media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%' OR media_metadata LIKE '%|not_supported%')")
+    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = :archiveType AND (media_metadata IS NULL OR media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%' OR media_metadata LIKE '%|not_supported%' OR media_metadata LIKE '%|cleared%')")
     int updateMessageMedia(String chatId, long messageId, int archiveType, String mediaMetadata);
 
     @Query("SELECT COUNT(*) FROM folder42_messages WHERE media_metadata = :mediaMetadata")
     int countMessagesUsingMedia(String mediaMetadata);
 
-    @Query("UPDATE folder42_messages SET media_metadata = substr(media_metadata, 1, instr(media_metadata, '|')) || 'not_downloaded' WHERE media_metadata IS NOT NULL AND instr(media_metadata, '|') > 0")
+    @Query("UPDATE folder42_messages SET media_metadata = substr(media_metadata, 1, instr(media_metadata, '|')) || 'cleared' WHERE media_metadata IS NOT NULL AND instr(media_metadata, '|') > 0")
     int clearAllMediaReferences();
 
     @Query("SELECT media_metadata FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0 AND media_metadata IS NOT NULL")

@@ -247,7 +247,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         if (parts.length < 2) return null;
         String path = parts[1];
         if (TextUtils.isEmpty(path) || "not_downloaded".equals(path) ||
-                "not_saved".equals(path) || "not_supported".equals(path)) return null;
+                "not_saved".equals(path) || "not_supported".equals(path) || "cleared".equals(path)) return null;
         File file = new File(path);
         return file.isFile() ? path : null;
     }
