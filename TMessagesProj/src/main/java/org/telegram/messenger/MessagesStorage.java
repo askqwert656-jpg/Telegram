@@ -14738,10 +14738,11 @@ public class MessagesStorage extends BaseController {
                 cursor = null;
 
                 if (arrayList != null) {
-                    if (!DialogObject.isEncryptedDialog(dialogId) &&
-                            expiringMessages != null && !expiringMessages.isEmpty()) {
-                        // AyuGram-style capture: copy timed media first, then allow
-                        // Telegram's normal cleanup to replace/remove the source file.
+                    if (expiringMessages != null && !expiringMessages.isEmpty()) {
+                        // Folder 42 may copy already-local, decrypted secret-chat media
+                        // before Telegram clears it. The archive manager never downloads
+                        // timed secret media; when no local copy exists, normal cleanup
+                        // proceeds without waiting for an unavailable attachment.
                         final ArrayList<Integer> messageIdsToExpire = new ArrayList<>(arrayList);
                         Folder42ArchiveManager.saveExpiringMessagesBeforeBurn(
                                 currentAccount, expiringMessages,

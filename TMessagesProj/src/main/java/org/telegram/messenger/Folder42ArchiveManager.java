@@ -437,6 +437,7 @@ public final class Folder42ArchiveManager {
         executor.execute(() -> {
             boolean allowCompletion = true;
             ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
+            ArrayList<Boolean> mediaCopyRequired = new ArrayList<>();
             ArrayList<ExpiringMessageInfo> savedMessages = new ArrayList<>();
             try {
                 Folder42Database db = Folder42Database.getInstance(ApplicationLoader.applicationContext);
@@ -444,15 +445,24 @@ public final class Folder42ArchiveManager {
                 for (TLRPC.Message message : messages) {
                     if (message == null || message.id == 0) continue;
                     long dialogId = MessageObject.getDialogId(message);
-                    if (dialogId == 0 || DialogObject.isEncryptedDialog(dialogId)) continue;
+                    if (dialogId == 0) continue;
+                    final boolean secretDialog = DialogObject.isEncryptedDialog(dialogId);
                     TLRPC.MessageMedia media = MessageObject.getMedia(message);
                     if (message.ttl <= 0 && (media == null || media.ttl_seconds <= 0)) continue;
-                    if (isInStandardArchive(account, dialogId)) continue;
+                    if (!secretDialog && isInStandardArchive(account, dialogId)) continue;
 
                     String chatId = String.valueOf(dialogId);
                     String title = "";
                     int chatType = 0;
-                    if (dialogId > 0) {
+                    TLRPC.EncryptedChat encryptedChat = null;
+                    if (secretDialog) {
+                        encryptedChat = MessagesController.getInstance(account).getEncryptedChat(
+                                DialogObject.getEncryptedChatId(dialogId));
+                        if (encryptedChat == null) continue;
+                        TLRPC.User user = MessagesController.getInstance(account).getUser(encryptedChat.user_id);
+                        if (user != null) title = UserObject.getUserName(user);
+                        chatType = 3;
+                    } else if (dialogId > 0) {
                         TLRPC.User user = MessagesController.getInstance(account).getUser(dialogId);
                         if (user != null) title = UserObject.getUserName(user);
                     } else {
@@ -468,8 +478,9 @@ public final class Folder42ArchiveManager {
 
                     long senderId = message.out || isOwnMessage(message, ownUserId)
                             ? ownUserId
-                            : (message.from_id == null ? (dialogId > 0 ? dialogId : 0)
-                            : DialogObject.getPeerDialogId(message.from_id));
+                            : (message.from_id != null
+                            ? DialogObject.getPeerDialogId(message.from_id)
+                            : (secretDialog ? encryptedChat.user_id : (dialogId > 0 ? dialogId : 0)));
                     String body = message.message == null ? "" : message.message;
                     String mediaType = media == null ? null : media.getClass().getSimpleName();
                     // Keep a timed-message marker even when the expiring message has
@@ -505,8 +516,11 @@ public final class Folder42ArchiveManager {
                                     savedMessageDate, 0, null, savedMediaMetadata));
                         }
                         if (media != null && !mediaAlreadySaved) {
-                            // Retry a previous provisional record when its media copy was incomplete.
+                            // Secret-chat media is copied only when Telegram already has a local,
+                            // decrypted source. A missing secret attachment must never delay Telegram's
+                            // normal expiry cleanup; cloud TTL media keeps the existing completion guard.
                             mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, savedMessageId, message, 0));
+                            mediaCopyRequired.add(!secretDialog);
                         }
                     });
                     savedMessages.add(new ExpiringMessageInfo(
@@ -516,8 +530,9 @@ public final class Folder42ArchiveManager {
                 if (!mediaTasks.isEmpty()) {
                     try {
                         CompletableFuture.allOf(mediaTasks.toArray(new CompletableFuture<?>[0])).join();
-                        for (CompletableFuture<String> mediaTask : mediaTasks) {
-                            if (!isArchivedMediaSaved(mediaTask.getNow(null))) {
+                        for (int i = 0; i < mediaTasks.size(); i++) {
+                            if (mediaCopyRequired.get(i) &&
+                                    !isArchivedMediaSaved(mediaTasks.get(i).getNow(null))) {
                                 allowCompletion = false;
                             }
                         }
