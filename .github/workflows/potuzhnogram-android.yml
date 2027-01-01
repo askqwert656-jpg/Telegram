@@ -30,7 +30,7 @@ jobs:
       - name: Checkout source and submodules
         uses: actions/checkout@v4
         with:
-          ref: potuzhnogram-development
+          ref: ${{ github.sha }}
           submodules: recursive
           fetch-depth: 1
 
