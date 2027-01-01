@@ -55,6 +55,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.CacheByChatsController;
+import org.telegram.messenger.Folder42ArchiveManager;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
@@ -159,6 +160,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
 
     private boolean[] selected = new boolean[] { true, true, true, true, true, true, true, true, true, true, true };
     private long databaseSize = -1;
+    private long folder42MediaSize;
+    private long folder42DatabaseSize;
     private long cacheSize = -1, cacheEmojiSize = -1, cacheTempSize = -1;
     private long documentsSize = -1;
     private long audioSize = -1;
@@ -374,6 +377,14 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             stickersCacheSize += cacheEmojiSize;
             audioSize = getDirectorySize(FileLoader.checkDirectory(FileLoader.MEDIA_DIR_AUDIO), 0);
             storiesSize = getDirectorySize(FileLoader.checkDirectory(FileLoader.MEDIA_DIR_STORIES), 0);
+            if (canceled) {
+                return;
+            }
+            android.content.Context appContext = ApplicationLoader.applicationContext;
+            if (appContext != null) {
+                folder42MediaSize = Folder42ArchiveManager.getArchivedMediaSizeBytes(appContext);
+                folder42DatabaseSize = Folder42ArchiveManager.getDatabaseStorageSizeBytes(appContext);
+            }
             if (canceled) {
                 return;
             }
@@ -764,6 +775,14 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
         } else {
             sectionsEndRow = -1;
         }
+
+        long folder42TotalSize = folder42MediaSize + folder42DatabaseSize;
+        itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.Folder42StorageTitle), null));
+        itemInners.add(ItemInner.asInfo(LocaleController.formatString(
+                R.string.Folder42StorageSummary,
+                AndroidUtilities.formatFileSize(folder42MediaSize),
+                AndroidUtilities.formatFileSize(folder42DatabaseSize),
+                AndroidUtilities.formatFileSize(folder42TotalSize))));
 
         itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.AutoDeleteCachedMedia), null));
         itemInners.add(new ItemInner(VIEW_TYPE_KEEP_MEDIA_CELL, KEEP_MEDIA_TYPE_USER));
