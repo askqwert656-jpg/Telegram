@@ -12134,6 +12134,52 @@ public class MessagesStorage extends BaseController {
         }
     }
 
+    public interface Folder42MessageRecoveryCallback {
+        void onLoaded(TLRPC.Message message);
+    }
+
+    /**
+     * Rehydrates a locally stored cloud-chat message after an interrupted Folder 42
+     * media copy. The lookup never performs a network search or fetches a message
+     * that is not already present in messages_v2.
+     */
+    public void getFolder42MessageForRecovery(long dialogId, long messageId,
+                                              Folder42MessageRecoveryCallback callback) {
+        if (dialogId == 0 || messageId <= 0 || callback == null) {
+            if (callback != null) callback.onLoaded(null);
+            return;
+        }
+        storageQueue.postRunnable(() -> {
+            TLRPC.Message recovered = null;
+            SQLiteCursor cursor = null;
+            try {
+                cursor = database.queryFinalized(String.format(Locale.US,
+                        "SELECT uid, mid, data FROM messages_v2 WHERE uid = %d AND mid = %d LIMIT 1",
+                        dialogId, messageId));
+                if (cursor.next()) {
+                    NativeByteBuffer data = cursor.byteBufferValue(2);
+                    if (data != null) {
+                        try {
+                            recovered = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                            if (recovered != null) {
+                                recovered.readAttachPath(data, getUserConfig().getClientUserId());
+                                recovered.dialog_id = cursor.longValue(0);
+                                recovered.id = cursor.intValue(1);
+                            }
+                        } finally {
+                            data.reuse();
+                        }
+                    }
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            } finally {
+                if (cursor != null) cursor.dispose();
+            }
+            callback.onLoaded(recovered);
+        });
+    }
+
     private void saveFolder42Baselines(ArrayList<TLRPC.Message> messages) {
         if (messages == null || messages.isEmpty()) return;
         final long selfId = getUserConfig().getClientUserId();
