@@ -11188,6 +11188,7 @@ currentPhotoFilterThumb = String.format(Locale.US, "%d_%d%s", w, h,
             );
         useTranscribeButton = (
             currentMessageObject != null &&
+            !DialogObject.isEncryptedDialog(currentMessageObject.getDialogId()) &&
             !currentMessageObject.isQuickReply() &&
             !currentMessageObject.isRepostPreview &&
             (!currentMessageObject.isOutOwner() || currentMessageObject.isSent()) &&
