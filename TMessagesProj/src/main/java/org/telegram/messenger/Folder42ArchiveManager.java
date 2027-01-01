@@ -727,7 +727,7 @@ public final class Folder42ArchiveManager {
             }
         }
 
-        String thumbnailPath = archiveMessageThumbnail(dialogId, message, archiveType,
+        String thumbnailPath = archiveMessageThumbnail(account, dialogId, message, archiveType,
                 source != null && source.isFile() ? source : null);
         if (source == null || !source.isFile() || source.length() <= 0) {
             return mediaType + "|not_downloaded|" + (thumbnailPath == null ? "" : thumbnailPath);
@@ -764,7 +764,35 @@ public final class Folder42ArchiveManager {
                 (thumbnailPath == null ? "" : thumbnailPath);
     }
 
-    private static String archiveMessageThumbnail(long dialogId, TLRPC.Message message,
+    private static Bitmap decodeCachedFolder42Thumbnail(int account, TLRPC.PhotoSize size) {
+        if (size == null) return null;
+        try {
+            FileLoader loader = FileLoader.getInstance(account);
+            File local = loader.getPathToAttach(size, null, false, false);
+            if (local == null || !local.isFile() || local.length() <= 0) {
+                local = loader.getPathToAttach(size, null, true, false);
+            }
+            if (local == null || !local.isFile() || local.length() <= 0) return null;
+
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(local.getAbsolutePath(), bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            int sample = 1;
+            while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(local.getAbsolutePath(), options);
+        } catch (Throwable error) {
+            FileLog.e(error);
+            return null;
+        }
+    }
+
+    private static String archiveMessageThumbnail(int account, long dialogId, TLRPC.Message message,
                                                    int archiveType, File source) {
         Bitmap bitmap = null;
         try {
@@ -775,8 +803,11 @@ public final class Folder42ArchiveManager {
                     if (size instanceof TLRPC.TL_photoCachedSize &&
                             size.bytes != null && size.bytes.length > 0) {
                         bitmap = BitmapFactory.decodeByteArray(size.bytes, 0, size.bytes.length);
-                        if (bitmap != null) break;
                     }
+                    if (bitmap == null) {
+                        bitmap = decodeCachedFolder42Thumbnail(account, size);
+                    }
+                    if (bitmap != null) break;
                 }
             }
             if (bitmap == null && media != null && media.document != null &&
@@ -786,8 +817,11 @@ public final class Folder42ArchiveManager {
                     if (size instanceof TLRPC.TL_photoCachedSize &&
                             size.bytes != null && size.bytes.length > 0) {
                         bitmap = BitmapFactory.decodeByteArray(size.bytes, 0, size.bytes.length);
-                        if (bitmap != null) break;
                     }
+                    if (bitmap == null) {
+                        bitmap = decodeCachedFolder42Thumbnail(account, size);
+                    }
+                    if (bitmap != null) break;
                 }
             }
 
