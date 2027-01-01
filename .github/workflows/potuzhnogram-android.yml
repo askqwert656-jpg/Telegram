@@ -134,6 +134,18 @@ jobs:
           fi
           echo "Release signing certificate SHA-1: $ACTUAL_CERT_SHA1"
 
+      - name: Install sharp PotuzhnoGram header artwork
+        run: |
+          set -euo pipefail
+          resource_dir="TMessagesProj/src/main/res/drawable-nodpi"
+          mkdir -p "$resource_dir"
+          cat .github/potuzhnogram-header/dark-*.b64 | tr -d '\r\n ' | base64 --decode > "$resource_dir/potuzhnogram_header_dark.webp"
+          cat .github/potuzhnogram-header/light-*.b64 | tr -d '\r\n ' | base64 --decode > "$resource_dir/potuzhnogram_header_light.webp"
+          file "$resource_dir/potuzhnogram_header_dark.webp"
+          file "$resource_dir/potuzhnogram_header_light.webp"
+          grep -q '720x117' <(file "$resource_dir/potuzhnogram_header_dark.webp")
+          grep -q '720x117' <(file "$resource_dir/potuzhnogram_header_light.webp")
+
       - name: Build signed PotuzhnoGram release APK
         env:
           STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
