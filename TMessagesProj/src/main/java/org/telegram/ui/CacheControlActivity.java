@@ -779,18 +779,20 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             sectionsEndRow = -1;
         }
 
-        itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.AppPrivateStorageTitle), null));
-        itemInners.add(ItemInner.asInfo(LocaleController.formatString(
-                R.string.AppPrivateStorageSummary,
-                AndroidUtilities.formatFileSize(appPrivateDataSize))));
+        if (!calculating) {
+            itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.AppPrivateStorageTitle), null));
+            itemInners.add(ItemInner.asInfo(LocaleController.formatString(
+                    R.string.AppPrivateStorageSummary,
+                    AndroidUtilities.formatFileSize(appPrivateDataSize))));
 
-        long folder42TotalSize = folder42MediaSize + folder42DatabaseSize;
-        itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.Folder42StorageTitle), null));
-        itemInners.add(ItemInner.asInfo(LocaleController.formatString(
-                R.string.Folder42StorageSummary,
-                AndroidUtilities.formatFileSize(folder42MediaSize),
-                AndroidUtilities.formatFileSize(folder42DatabaseSize),
-                AndroidUtilities.formatFileSize(folder42TotalSize))));
+            long folder42TotalSize = folder42MediaSize + folder42DatabaseSize;
+            itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.Folder42StorageTitle), null));
+            itemInners.add(ItemInner.asInfo(LocaleController.formatString(
+                    R.string.Folder42StorageSummary,
+                    AndroidUtilities.formatFileSize(folder42MediaSize),
+                    AndroidUtilities.formatFileSize(folder42DatabaseSize),
+                    AndroidUtilities.formatFileSize(folder42TotalSize))));
+        }
 
         itemInners.add(new ItemInner(VIEW_TYPE_HEADER, LocaleController.getString(R.string.AutoDeleteCachedMedia), null));
         itemInners.add(new ItemInner(VIEW_TYPE_KEEP_MEDIA_CELL, KEEP_MEDIA_TYPE_USER));
