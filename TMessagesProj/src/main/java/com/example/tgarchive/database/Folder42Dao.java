@@ -100,10 +100,10 @@ public interface Folder42Dao {
     @Query("SELECT * FROM folder42_message_edits WHERE message_record_id = :messageRecordId ORDER BY edited_at ASC")
     List<MessageEditEntity> getEdits(String messageRecordId);
 
-    @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0)")
+    @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0 AND (media_metadata IS NULL OR media_metadata NOT LIKE 'TTL:%'))")
     int removeEditsFromSender(long senderId);
 
-    @Query("DELETE FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0")
+    @Query("DELETE FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0 AND (media_metadata IS NULL OR media_metadata NOT LIKE 'TTL:%')")
     int removeMessagesFromSender(long senderId);
 
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id = :recordId")

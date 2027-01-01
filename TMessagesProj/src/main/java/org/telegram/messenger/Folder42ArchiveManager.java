@@ -1,5 +1,6 @@
 package org.telegram.messenger;
 
+import android.content.Context;
 import android.os.Build;
 
 import android.text.TextUtils;
@@ -607,6 +608,128 @@ public final class Folder42ArchiveManager {
             this.dialogId = dialogId;
             this.messageId = messageId;
         }
+    }
+
+    /**
+     * Save a complete local or fetched conversation as a separate Folder 42 copy.
+     * Incomplete history loads are merged without deleting an earlier full copy.
+     * Media is copied through the same bounded, restart-recoverable media pipeline
+     * used by automatic message archiving.
+     */
+    public static void saveFullConversation(int account, long dialogId, String chatTitle, int chatType,
+                                            ArrayList<TLRPC.Message> messages, boolean completeHistory,
+                                            Runnable completion) {
+        if (dialogId == 0 || messages == null || ApplicationLoader.applicationContext == null) {
+            if (completion != null) AndroidUtilities.runOnUIThread(completion);
+            return;
+        }
+        final String chatId = String.valueOf(dialogId);
+        final String safeTitle = TextUtils.isEmpty(chatTitle)
+                ? LocaleController.formatString(R.string.Folder42ConversationFallbackTitle, chatId)
+                : chatTitle;
+        final long ownUserId = UserConfig.getInstance(account).clientUserId;
+        executor.execute(() -> {
+            boolean saved = false;
+            List<ArchivedMessageEntity> previousFull = java.util.Collections.emptyList();
+            ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
+            try {
+                if (!DialogObject.isEncryptedDialog(dialogId) && isInStandardArchive(account, dialogId)) {
+                    Context context = ApplicationLoader.applicationContext;
+                    if (context != null) {
+                        AndroidUtilities.runOnUIThread(() ->
+                                android.widget.Toast.makeText(context,
+                                        LocaleController.getString("Folder42ArchivedChannelExcluded",
+                                                R.string.Folder42ArchivedChannelExcluded),
+                                        android.widget.Toast.LENGTH_LONG).show());
+                    }
+                    return;
+                }
+                Folder42Database db = Folder42Database.getInstance(
+                        ApplicationLoader.applicationContext.getApplicationContext());
+                if (completeHistory) {
+                    previousFull = db.folder42Dao().getFullMessages(chatId);
+                }
+                cleanupExpiredMessagesNow(db);
+                db.runInTransaction(() -> {
+                    long now = System.currentTimeMillis();
+                    db.folder42Dao().insertOrUpdateChat(new ArchivedChatEntity(
+                            chatId, safeTitle, chatType, now, now, true));
+                    if (completeHistory) {
+                        db.folder42Dao().clearFullMessages(chatId);
+                    }
+                    for (TLRPC.Message message : messages) {
+                        if (message == null || message.id == 0) continue;
+                        long senderId;
+                        if (message.out || isOwnMessage(message, ownUserId)) {
+                            senderId = ownUserId;
+                        } else if (message.from_id != null) {
+                            senderId = DialogObject.getPeerDialogId(message.from_id);
+                        } else if (dialogId > 0) {
+                            senderId = dialogId;
+                        } else {
+                            senderId = 0;
+                        }
+                        String body = message.message == null ? "" : message.message;
+                        TLRPC.MessageMedia sourceMedia = MessageObject.getMedia(message);
+                        String mediaMetadata = sourceMedia == null
+                                ? null : sourceMedia.getClass().getSimpleName() + "|not_downloaded";
+                        if (TextUtils.isEmpty(body) && mediaMetadata != null) {
+                            int separator = mediaMetadata.indexOf('|');
+                            String mediaType = separator >= 0
+                                    ? mediaMetadata.substring(0, separator) : mediaMetadata;
+                            body = LocaleController.getString("Folder42AttachmentPrefix",
+                                    R.string.Folder42AttachmentPrefix) + mediaType;
+                        }
+                        if (TextUtils.isEmpty(body)) {
+                            body = LocaleController.getString("Folder42MessageWithoutText",
+                                    R.string.Folder42MessageWithoutText);
+                        }
+                        db.folder42Dao().insertMessage(new ArchivedMessageEntity(
+                                "full:" + chatId + ":" + message.id, chatId, message.id, senderId,
+                                body, message.date, 0, null, mediaMetadata, 1));
+                    }
+                });
+                for (TLRPC.Message message : messages) {
+                    if (message != null && message.id != 0 && MessageObject.getMedia(message) != null) {
+                        mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, message.id, message, 1));
+                    }
+                }
+                BackupAgent.requestBackup();
+                saved = true;
+            } catch (Throwable error) {
+                FileLog.e(error);
+                Context context = ApplicationLoader.applicationContext;
+                if (context != null) {
+                    AndroidUtilities.runOnUIThread(() ->
+                            android.widget.Toast.makeText(context,
+                                    LocaleController.getString("Folder42SaveFailed",
+                                            R.string.Folder42SaveFailed),
+                                    android.widget.Toast.LENGTH_LONG).show());
+                }
+            }
+            if (saved) {
+                final List<ArchivedMessageEntity> oldRows = previousFull;
+                Runnable finalizeSave = () -> {
+                    if (completeHistory) {
+                        for (ArchivedMessageEntity oldMessage : oldRows) {
+                            // Run cleanup after media retries: an existing archived
+                            // file may be reused when Telegram's source cache is gone.
+                            deleteMediaIfUnused(Folder42Database.getInstance(
+                                    ApplicationLoader.applicationContext), oldMessage.mediaMetadata);
+                        }
+                    }
+                    if (completion != null) {
+                        AndroidUtilities.runOnUIThread(completion);
+                    }
+                };
+                if (mediaTasks.isEmpty()) {
+                    finalizeSave.run();
+                } else {
+                    CompletableFuture<?>[] pending = mediaTasks.toArray(new CompletableFuture<?>[0]);
+                    CompletableFuture.allOf(pending).whenComplete((ignored, error) -> finalizeSave.run());
+                }
+            }
+        });
     }
 
     /**

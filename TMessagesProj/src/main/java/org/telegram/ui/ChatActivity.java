@@ -16247,15 +16247,15 @@ public class ChatActivity extends BaseFragment implements
     }
 
     /**
-     * Save cloud-chat expiring media before Telegram sends the content-read request
-     * or performs the local view-once cleanup. Secret chats keep their native path.
+     * Save expiring media before Telegram sends the content-read request or
+     * performs local view-once cleanup. Secret-chat media is copied only when an
+     * already received, decrypted local file exists; no secret-chat download is started.
      */
     private void archiveTimedCloudMediaBeforeAction(MessageObject messageObject, Runnable action) {
         if (action == null) {
             return;
         }
-        if (messageObject == null || currentEncryptedChat != null ||
-                DialogObject.isEncryptedDialog(messageObject.getDialogId())) {
+        if (messageObject == null) {
             action.run();
             return;
         }
