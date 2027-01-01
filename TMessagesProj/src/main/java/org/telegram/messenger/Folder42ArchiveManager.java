@@ -1,5 +1,7 @@
 package org.telegram.messenger;
 
+import android.os.Build;
+
 import android.text.TextUtils;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -1031,7 +1033,11 @@ public final class Folder42ArchiveManager {
                     MediaMetadataRetriever retriever = new MediaMetadataRetriever();
                     try {
                         retriever.setDataSource(source.getAbsolutePath());
-                        bitmap = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        // Keep video preview decoding bounded before Bitmap allocation.
+                        bitmap = Build.VERSION.SDK_INT >= 27
+                                ? retriever.getScaledFrameAtTime(0,
+                                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720)
+                                : retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
                     } finally {
                         try { retriever.release(); } catch (Exception ignored) {}
                     }

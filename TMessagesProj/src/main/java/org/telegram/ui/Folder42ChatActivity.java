@@ -1,5 +1,7 @@
 package org.telegram.ui;
 
+import android.os.Build;
+
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -267,7 +269,15 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
             MediaMetadataRetriever retriever = new MediaMetadataRetriever();
             try {
                 retriever.setDataSource(path);
+                // Decode a bounded frame on Android 8.1+ instead of allocating the
+                // video's full source resolution on memory-constrained devices.
+                if (Build.VERSION.SDK_INT >= 27) {
+                    return retriever.getScaledFrameAtTime(0,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 640);
+                }
                 return retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            } catch (OutOfMemoryError error) {
+                return null;
             } catch (Exception e) {
                 return null;
             } finally {
