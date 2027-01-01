@@ -346,6 +346,7 @@
     <string name="Folder42RetentionDescription">Термін зберігання листування</string>
         <string name="Folder42StorageDescription">Сховище Папки № 42</string>
     <string name="Folder42StorageTitle">Сховище Папки № 42</string>
+    <string name="Folder42StorageSummary">Вкладення: %1$s\nБаза архіву: %2$s\nУсього: %3$s. Ці дані зберігаються окремо й не входять до кешу, який очищується.</string>
     <string name="Folder42StorageDetails">Збережені копії вкладень: %1$s\nБаза архіву: %2$s\nУсього: %3$s\n\nОчищення копій збереже текст повідомлень та історію змін/видалень, але збережені вкладення більше не відкриватимуться.</string>
     <string name="Folder42ClearMediaCopies">Очистити копії вкладень</string>
     <string name="Folder42ClearMediaConfirmTitle">Очистити медіа Папки № 42?</string>
