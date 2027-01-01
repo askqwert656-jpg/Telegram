@@ -23,9 +23,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -34,7 +36,14 @@ import java.util.concurrent.TimeUnit;
  */
 public final class Folder42ArchiveManager {
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
-    private static final ExecutorService mediaExecutor = Executors.newFixedThreadPool(2);
+    // Two workers and a bounded queue keep bulk conversation copies from
+    // retaining thousands of media tasks on memory-constrained devices.
+    // All submissions originate from archive/background workers, so CallerRunsPolicy
+    // applies back-pressure without ever blocking Telegram's UI thread.
+    private static final ExecutorService mediaExecutor = new ThreadPoolExecutor(
+            2, 2, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(48),
+            new ThreadPoolExecutor.CallerRunsPolicy());
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<String>> pendingMedia = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Object mediaTaskLock = new Object();
     private static int activeMediaTasks;
@@ -611,10 +620,66 @@ public final class Folder42ArchiveManager {
     }
 
     /**
+     * Schedule full-copy attachment work in small batches. At most one batch is
+     * outstanding for a conversation, so large histories do not enqueue thousands
+     * of closures/futures at once. The serial archive executor remains free between
+     * batches to process edits, deletes, and recovery events.
+     */
+    private static final int FULL_COPY_MEDIA_BATCH_SIZE = 16;
+
+    private static CompletableFuture<Void> scheduleFullConversationMedia(
+            int account, long dialogId, String chatId, List<TLRPC.Message> messages, int archiveType) {
+        CompletableFuture<Void> result = new CompletableFuture<>();
+        try {
+            scheduleFullConversationMediaBatch(
+                    account, dialogId, chatId, messages, archiveType, 0, result);
+        } catch (Throwable error) {
+            FileLog.e(error);
+            result.completeExceptionally(error);
+        }
+        return result;
+    }
+
+    private static void scheduleFullConversationMediaBatch(
+            int account, long dialogId, String chatId, List<TLRPC.Message> messages, int archiveType,
+            int startIndex, CompletableFuture<Void> result) {
+        ArrayList<CompletableFuture<String>> batch = new ArrayList<>(FULL_COPY_MEDIA_BATCH_SIZE);
+        int nextIndex = startIndex;
+        while (nextIndex < messages.size() && batch.size() < FULL_COPY_MEDIA_BATCH_SIZE) {
+            TLRPC.Message message = messages.get(nextIndex++);
+            if (message != null && message.id != 0 &&
+                    MessageObject.getMedia(message) != null && !isUnavailableExpiredMedia(message)) {
+                batch.add(scheduleMediaArchive(
+                        account, dialogId, chatId, message.id, message, archiveType));
+            }
+        }
+        if (batch.isEmpty()) {
+            result.complete(null);
+            return;
+        }
+
+        int resumeAt = nextIndex;
+        CompletableFuture<?>[] pending = batch.toArray(new CompletableFuture<?>[0]);
+        CompletableFuture.allOf(pending).whenCompleteAsync((ignored, error) -> {
+            if (error != null) {
+                // A failed item remains marked as pending in Room and is eligible
+                // for the normal restart recovery pass; continue with later items.
+                FileLog.e(error);
+            }
+            try {
+                scheduleFullConversationMediaBatch(
+                        account, dialogId, chatId, messages, archiveType, resumeAt, result);
+            } catch (Throwable batchError) {
+                FileLog.e(batchError);
+                result.completeExceptionally(batchError);
+            }
+        }, executor);
+    }
+
+    /**
      * Save a complete local or fetched conversation as a separate Folder 42 copy.
      * Incomplete history loads are merged without deleting an earlier full copy.
-     * Media is copied through the same bounded, restart-recoverable media pipeline
-     * used by automatic message archiving.
+     * Media is copied in bounded batches and remains eligible for restart recovery.
      */
     public static void saveFullConversation(int account, long dialogId, String chatTitle, int chatType,
                                             ArrayList<TLRPC.Message> messages, boolean completeHistory,
@@ -631,7 +696,7 @@ public final class Folder42ArchiveManager {
         executor.execute(() -> {
             boolean saved = false;
             List<ArchivedMessageEntity> previousFull = java.util.Collections.emptyList();
-            ArrayList<CompletableFuture<String>> mediaTasks = new ArrayList<>();
+            CompletableFuture<Void> mediaSave = null;
             try {
                 if (!DialogObject.isEncryptedDialog(dialogId) && isInStandardArchive(account, dialogId)) {
                     Context context = ApplicationLoader.applicationContext;
@@ -689,11 +754,7 @@ public final class Folder42ArchiveManager {
                                 body, message.date, 0, null, mediaMetadata, 1));
                     }
                 });
-                for (TLRPC.Message message : messages) {
-                    if (message != null && message.id != 0 && MessageObject.getMedia(message) != null) {
-                        mediaTasks.add(scheduleMediaArchive(account, dialogId, chatId, message.id, message, 1));
-                    }
-                }
+                mediaSave = scheduleFullConversationMedia(account, dialogId, chatId, messages, 1);
                 BackupAgent.requestBackup();
                 saved = true;
             } catch (Throwable error) {
@@ -706,27 +767,40 @@ public final class Folder42ArchiveManager {
                                             R.string.Folder42SaveFailed),
                                     android.widget.Toast.LENGTH_LONG).show());
                 }
-            }
-            if (saved) {
+            } finally {
+                final boolean removePreviousMedia = saved && completeHistory;
                 final List<ArchivedMessageEntity> oldRows = previousFull;
+                final CompletableFuture<Void> pendingMediaSave = mediaSave;
                 Runnable finalizeSave = () -> {
-                    if (completeHistory) {
-                        for (ArchivedMessageEntity oldMessage : oldRows) {
-                            // Run cleanup after media retries: an existing archived
-                            // file may be reused when Telegram's source cache is gone.
-                            deleteMediaIfUnused(Folder42Database.getInstance(
-                                    ApplicationLoader.applicationContext), oldMessage.mediaMetadata);
+                    try {
+                        if (removePreviousMedia && ApplicationLoader.applicationContext != null) {
+                            Folder42Database finalDb = Folder42Database.getInstance(
+                                    ApplicationLoader.applicationContext.getApplicationContext());
+                            for (ArchivedMessageEntity oldMessage : oldRows) {
+                                // Clean up only after the replacement media tasks finish:
+                                // a retry may still reuse an existing archived file.
+                                deleteMediaIfUnused(finalDb, oldMessage.mediaMetadata);
+                            }
+                        }
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    } finally {
+                        if (completion != null) {
+                            AndroidUtilities.runOnUIThread(completion);
                         }
                     }
-                    if (completion != null) {
-                        AndroidUtilities.runOnUIThread(completion);
-                    }
                 };
-                if (mediaTasks.isEmpty()) {
+                if (pendingMediaSave == null) {
                     finalizeSave.run();
                 } else {
-                    CompletableFuture<?>[] pending = mediaTasks.toArray(new CompletableFuture<?>[0]);
-                    CompletableFuture.allOf(pending).whenComplete((ignored, error) -> finalizeSave.run());
+                    pendingMediaSave.handle((ignored, error) -> null).whenComplete((ignored, error) -> {
+                        try {
+                            executor.execute(finalizeSave);
+                        } catch (RuntimeException scheduleError) {
+                            FileLog.e(scheduleError);
+                            finalizeSave.run();
+                        }
+                    });
                 }
             }
         });
