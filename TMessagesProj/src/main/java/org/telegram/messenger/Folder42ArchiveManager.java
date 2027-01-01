@@ -70,7 +70,7 @@ public final class Folder42ArchiveManager {
                 mediaRecoveryInProgress.putIfAbsent(account, Boolean.TRUE) != null) {
             return;
         }
-        executor.execute(() -> loadPendingMediaArchivesBatch(account, Long.MAX_VALUE, "\u7FFF"));
+        executor.execute(() -> loadPendingMediaArchivesBatch(account, Long.MAX_VALUE, "~"));
     }
 
     /**
