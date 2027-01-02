@@ -15,10 +15,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
  */
 @Database(
     entities = {ArchivedChatEntity.class, ArchivedMessageEntity.class, MessageEditEntity.class},
-    version = 4,
+    version = SCHEMA_VERSION,
     exportSchema = false
 )
 public abstract class Folder42Database extends RoomDatabase {
+    // Keep Room and portable backup validation on the same schema version.
+    public static final int SCHEMA_VERSION = 4;
     private static final Migration MIGRATION_1_2 = new Migration(1, 2) {
         @Override
         public void migrate(SupportSQLiteDatabase database) {

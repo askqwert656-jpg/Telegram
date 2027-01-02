@@ -137,7 +137,7 @@ public final class Folder42BackupManager {
 
                 JSONObject manifest = new JSONObject();
                 manifest.put("formatVersion", FORMAT_VERSION);
-                manifest.put("schemaVersion", 3);
+                manifest.put("schemaVersion", Folder42Database.SCHEMA_VERSION);
                 manifest.put("database", DATABASE_NAME);
                 manifest.put("files", manifestFiles);
                 zip.putNextEntry(new ZipEntry(MANIFEST_NAME));
@@ -330,7 +330,7 @@ public final class Folder42BackupManager {
             throw new IOException("Backup format is not supported");
         }
         int schemaVersion = manifest.optInt("schemaVersion", -1);
-        if (schemaVersion < 1 || schemaVersion > 3) {
+        if (schemaVersion < 1 || schemaVersion > Folder42Database.SCHEMA_VERSION) {
             throw new IOException("Backup database version is not supported");
         }
         JSONArray files = manifest.optJSONArray("files");
@@ -415,7 +415,7 @@ public final class Folder42BackupManager {
             } finally {
                 versionCursor.close();
             }
-            if (version < 1 || version > 3) {
+            if (version < 1 || version > Folder42Database.SCHEMA_VERSION) {
                 throw new IOException("Backup database schema is not supported");
             }
 
