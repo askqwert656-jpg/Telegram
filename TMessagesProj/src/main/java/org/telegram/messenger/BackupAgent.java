@@ -32,7 +32,8 @@ public class BackupAgent extends BackupAgentHelper {
     @Override
     public void onCreate() {
         addHelper("prefs", new SharedPreferencesBackupHelper(
-                this, "saved_tokens", "saved_tokens_login"));
+                this, "saved_tokens", "saved_tokens_login",
+                "folder42_archive_settings", "folder42_pending_delete_events"));
         // FileBackupHelper works with files inside filesDir. A single snapshot keeps
         // both the Room database and archived media together during Android restore.
         addHelper("folder42_snapshot", new FileBackupHelper(this, ARCHIVE_SNAPSHOT));
