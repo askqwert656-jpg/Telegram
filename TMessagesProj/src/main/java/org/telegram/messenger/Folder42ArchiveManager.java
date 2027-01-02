@@ -323,15 +323,18 @@ public final class Folder42ArchiveManager {
             long freed = -1L;
             try {
                 // No new media task can be queued here: all archive writes share this executor.
-                if (!awaitMediaTasks()) return;
-                long before = getArchivedMediaSizeBytes(appContext);
-                Folder42Database db = Folder42Database.getInstance(appContext);
-                db.runInTransaction(() -> db.folder42Dao().clearAllMediaReferences());
-                deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media"));
-                BackupAgent.requestBackup();
-                freed = Math.max(0, before - getArchivedMediaSizeBytes(appContext));
-                AndroidUtilities.runOnUIThread(() ->
-                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
+                if (!awaitMediaTasks()) {
+                    FileLog.e("Folder 42 media cleanup was interrupted before it could start");
+                } else {
+                    long before = getArchivedMediaSizeBytes(appContext);
+                    Folder42Database db = Folder42Database.getInstance(appContext);
+                    db.runInTransaction(() -> db.folder42Dao().clearAllMediaReferences());
+                    deleteFolder42Directory(new File(appContext.getFilesDir(), "folder42_media"));
+                    BackupAgent.requestBackup();
+                    freed = Math.max(0, before - getArchivedMediaSizeBytes(appContext));
+                    AndroidUtilities.runOnUIThread(() ->
+                            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface));
+                }
             } catch (Throwable error) {
                 FileLog.e(error);
             }

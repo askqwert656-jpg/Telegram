@@ -78,7 +78,7 @@ public interface Folder42Dao {
     @Query("SELECT media_metadata FROM folder42_messages WHERE sender_id = :senderId AND archive_type = 0 AND media_metadata IS NOT NULL")
     List<String> getMediaMetadataFromSender(long senderId);
 
-    @Query("SELECT media_metadata FROM folder42_messages WHERE date < :cutoff AND media_metadata IS NOT NULL")
+    @Query("SELECT media_metadata FROM folder42_messages WHERE (CASE WHEN deleted_at IS NOT NULL AND deleted_at > 0 THEN CAST(deleted_at / 1000 AS INTEGER) WHEN edited_at > 0 THEN CAST(edited_at / 1000 AS INTEGER) ELSE date END) < :cutoff AND media_metadata IS NOT NULL")
     List<String> getMediaMetadataBefore(long cutoff);
 
     @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE chat_id = :chatId)")
@@ -93,10 +93,10 @@ public interface Folder42Dao {
     @Query("UPDATE folder42_messages SET deleted_at = :deletedAt, media_metadata = CASE WHEN media_metadata IS NOT NULL AND substr(media_metadata, 1, 4) != 'TTL:' THEN 'TTL:' || media_metadata ELSE media_metadata END WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0 AND deleted_at IS NULL")
     int markTimedMessageExpired(String chatId, long messageId, long deletedAt);
 
-    @Query("DELETE FROM folder42_message_edits WHERE message_record_id IN (SELECT record_id FROM folder42_messages WHERE date < :cutoff)")
+    @Query("DELETE FROM folder42_message_edits WHERE edited_at < (:cutoff * 1000) OR message_record_id IN (SELECT record_id FROM folder42_messages WHERE (CASE WHEN deleted_at IS NOT NULL AND deleted_at > 0 THEN CAST(deleted_at / 1000 AS INTEGER) WHEN edited_at > 0 THEN CAST(edited_at / 1000 AS INTEGER) ELSE date END) < :cutoff)")
     int deleteEditsBefore(long cutoff);
 
-    @Query("DELETE FROM folder42_messages WHERE date < :cutoff")
+    @Query("DELETE FROM folder42_messages WHERE (CASE WHEN deleted_at IS NOT NULL AND deleted_at > 0 THEN CAST(deleted_at / 1000 AS INTEGER) WHEN edited_at > 0 THEN CAST(edited_at / 1000 AS INTEGER) ELSE date END) < :cutoff")
     int deleteMessagesBefore(long cutoff);
 
     @Query("SELECT * FROM folder42_message_edits WHERE message_record_id = :messageRecordId ORDER BY edited_at ASC")
