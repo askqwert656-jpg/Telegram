@@ -29,6 +29,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Local persistence entry points for Folder 42 events.
@@ -697,7 +699,7 @@ public final class Folder42ArchiveManager {
         });
         try {
             scheduleFullConversationMediaBatch(
-                    account, dialogId, chatId, messages, archiveType, 0, result);
+                    account, dialogId, chatId, messages, archiveType, 0, result, new AtomicBoolean());
         } catch (Throwable error) {
             FileLog.e(error);
             result.completeExceptionally(error);
@@ -707,7 +709,7 @@ public final class Folder42ArchiveManager {
 
     private static void scheduleFullConversationMediaBatch(
             int account, long dialogId, String chatId, List<TLRPC.Message> messages, int archiveType,
-            int startIndex, CompletableFuture<Void> result) {
+            int startIndex, CompletableFuture<Void> result, AtomicBoolean mediaSaveFailed) {
         ArrayList<CompletableFuture<String>> batch = new ArrayList<>(FULL_COPY_MEDIA_BATCH_SIZE);
         int nextIndex = startIndex;
         while (nextIndex < messages.size() && batch.size() < FULL_COPY_MEDIA_BATCH_SIZE) {
@@ -719,7 +721,12 @@ public final class Folder42ArchiveManager {
             }
         }
         if (batch.isEmpty()) {
-            result.complete(null);
+            if (mediaSaveFailed.get()) {
+                result.completeExceptionally(new IllegalStateException(
+                        "Folder 42 full-copy media was not completely saved"));
+            } else {
+                result.complete(null);
+            }
             return;
         }
 
@@ -727,13 +734,36 @@ public final class Folder42ArchiveManager {
         CompletableFuture<?>[] pending = batch.toArray(new CompletableFuture<?>[0]);
         CompletableFuture.allOf(pending).whenCompleteAsync((ignored, error) -> {
             if (error != null) {
-                // A failed item remains marked as pending in Room and is eligible
-                // for the normal restart recovery pass; continue with later items.
+                mediaSaveFailed.set(true);
                 FileLog.e(error);
+            }
+            boolean secretDialog = DialogObject.isEncryptedDialog(dialogId);
+            for (CompletableFuture<String> mediaTask : batch) {
+                String metadata;
+                try {
+                    metadata = mediaTask.getNow(null);
+                } catch (Throwable mediaError) {
+                    mediaSaveFailed.set(true);
+                    FileLog.e(mediaError);
+                    continue;
+                }
+                if (TextUtils.isEmpty(metadata)) {
+                    mediaSaveFailed.set(true);
+                    continue;
+                }
+                String[] parts = metadata.split("\\|", 3);
+                String status = parts.length > 1 ? parts[1] : "";
+                if ("not_saved".equals(status) ||
+                        (!secretDialog && "not_downloaded".equals(status))) {
+                    // Do not clear an ordinary cloud chat while a media item that
+                    // could still be copied remains unavailable. Secret-chat media
+                    // stays local-only; an already-expired unavailable item is not fetched.
+                    mediaSaveFailed.set(true);
+                }
             }
             try {
                 scheduleFullConversationMediaBatch(
-                        account, dialogId, chatId, messages, archiveType, resumeAt, result);
+                        account, dialogId, chatId, messages, archiveType, resumeAt, result, mediaSaveFailed);
             } catch (Throwable batchError) {
                 FileLog.e(batchError);
                 result.completeExceptionally(batchError);
@@ -749,8 +779,29 @@ public final class Folder42ArchiveManager {
     public static void saveFullConversation(int account, long dialogId, String chatTitle, int chatType,
                                             ArrayList<TLRPC.Message> messages, boolean completeHistory,
                                             Runnable completion) {
+        saveFullConversationInternal(account, dialogId, chatTitle, chatType,
+                messages, completeHistory, completion, null);
+    }
+
+    /**
+     * Result-bearing variant used before destructive operations. A caller may
+     * delete the source history only after the local archive transaction and
+     * queued media-copy pass have completed successfully.
+     */
+    public static void saveFullConversationWithResult(int account, long dialogId, String chatTitle,
+                                                       int chatType, ArrayList<TLRPC.Message> messages,
+                                                       boolean completeHistory, Consumer<Boolean> completion) {
+        saveFullConversationInternal(account, dialogId, chatTitle, chatType,
+                messages, completeHistory, null, completion);
+    }
+
+    private static void saveFullConversationInternal(int account, long dialogId, String chatTitle,
+                                                      int chatType, ArrayList<TLRPC.Message> messages,
+                                                      boolean completeHistory, Runnable completion,
+                                                      Consumer<Boolean> resultCompletion) {
         if (dialogId == 0 || messages == null || ApplicationLoader.applicationContext == null) {
             if (completion != null) AndroidUtilities.runOnUIThread(completion);
+            if (resultCompletion != null) AndroidUtilities.runOnUIThread(() -> resultCompletion.accept(false));
             return;
         }
         final String chatId = String.valueOf(dialogId);
@@ -824,21 +875,24 @@ public final class Folder42ArchiveManager {
                 saved = true;
             } catch (Throwable error) {
                 FileLog.e(error);
-                Context context = ApplicationLoader.applicationContext;
-                if (context != null) {
-                    AndroidUtilities.runOnUIThread(() ->
-                            android.widget.Toast.makeText(context,
-                                    LocaleController.getString("Folder42SaveFailed",
-                                            R.string.Folder42SaveFailed),
-                                    android.widget.Toast.LENGTH_LONG).show());
+                if (resultCompletion == null) {
+                    Context context = ApplicationLoader.applicationContext;
+                    if (context != null) {
+                        AndroidUtilities.runOnUIThread(() ->
+                                android.widget.Toast.makeText(context,
+                                        LocaleController.getString("Folder42SaveFailed",
+                                                R.string.Folder42SaveFailed),
+                                        android.widget.Toast.LENGTH_LONG).show());
+                    }
                 }
             } finally {
-                final boolean removePreviousMedia = saved && completeHistory;
+                final boolean databaseSaveSucceeded = saved;
                 final List<ArchivedMessageEntity> oldRows = previousFull;
                 final CompletableFuture<Void> pendingMediaSave = mediaSave;
-                Runnable finalizeSave = () -> {
+                Consumer<Boolean> finalizeSave = mediaSucceeded -> {
                     try {
-                        if (removePreviousMedia && ApplicationLoader.applicationContext != null) {
+                        if (databaseSaveSucceeded && mediaSucceeded && completeHistory &&
+                                ApplicationLoader.applicationContext != null) {
                             Folder42Database finalDb = Folder42Database.getInstance(
                                     ApplicationLoader.applicationContext.getApplicationContext());
                             for (ArchivedMessageEntity oldMessage : oldRows) {
@@ -853,17 +907,22 @@ public final class Folder42ArchiveManager {
                         if (completion != null) {
                             AndroidUtilities.runOnUIThread(completion);
                         }
+                        if (resultCompletion != null) {
+                            final boolean result = databaseSaveSucceeded && mediaSucceeded;
+                            AndroidUtilities.runOnUIThread(() -> resultCompletion.accept(result));
+                        }
                     }
                 };
                 if (pendingMediaSave == null) {
-                    finalizeSave.run();
+                    finalizeSave.accept(databaseSaveSucceeded);
                 } else {
-                    pendingMediaSave.handle((ignored, error) -> null).whenComplete((ignored, error) -> {
+                    pendingMediaSave.whenComplete((ignored, mediaError) -> {
+                        final boolean mediaSucceeded = mediaError == null;
                         try {
-                            executor.execute(finalizeSave);
+                            executor.execute(() -> finalizeSave.accept(mediaSucceeded));
                         } catch (RuntimeException scheduleError) {
                             FileLog.e(scheduleError);
-                            finalizeSave.run();
+                            finalizeSave.accept(false);
                         }
                     });
                 }

@@ -4542,6 +4542,25 @@ public class MessagesStorage extends BaseController {
         });
     }
 
+    private void abortDialogDeletionAfterFolder42Capture(long did, boolean notifyUser) {
+        storageQueue.postRunnable(() -> {
+            folder42PendingDialogCaptures.remove(did);
+            // Discard duplicate delete requests: source history must stay intact
+            // until a later retry confirms a durable Folder 42 snapshot.
+            folder42QueuedDialogDeletes.remove(did);
+        });
+        if (notifyUser) {
+            AndroidUtilities.runOnUIThread(() -> {
+                android.content.Context context = ApplicationLoader.applicationContext;
+                if (context != null) {
+                    android.widget.Toast.makeText(context,
+                            LocaleController.getString("Folder42SaveFailed", R.string.Folder42SaveFailed),
+                            android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+    }
+
     private void deleteDialogInternal(long did, int messagesOnly, boolean archiveBeforeDelete) {
         if (archiveBeforeDelete && did != 0 && (messagesOnly == 0 || messagesOnly == 1)) {
             boolean secretDialog = DialogObject.isEncryptedDialog(did);
@@ -4560,27 +4579,33 @@ public class MessagesStorage extends BaseController {
 
                 ArrayList<TLRPC.Message> localHistory = new ArrayList<>();
                 SQLiteCursor historyCursor = null;
+                boolean historyReadSucceeded = false;
                 try {
                     historyCursor = database.queryFinalized(
                             "SELECT data, mid FROM messages_v2 WHERE uid = " + did);
                     while (historyCursor.next()) {
                         NativeByteBuffer data = historyCursor.byteBufferValue(0);
-                        if (data == null) continue;
+                        if (data == null) {
+                            throw new IllegalStateException("Folder 42 could not read a local message row");
+                        }
                         try {
                             TLRPC.Message message = TLRPC.Message.TLdeserialize(
                                     data, data.readInt32(false), false);
-                            if (message != null) {
-                                message.readAttachPath(data, getUserConfig().getClientUserId());
-                                message.dialog_id = did;
-                                message.id = historyCursor.intValue(1);
-                                if (message.id != 0) {
-                                    localHistory.add(message);
-                                }
+                            if (message == null) {
+                                throw new IllegalStateException("Folder 42 could not decode a local message row");
                             }
+                            message.readAttachPath(data, getUserConfig().getClientUserId());
+                            message.dialog_id = did;
+                            message.id = historyCursor.intValue(1);
+                            if (message.id == 0) {
+                                throw new IllegalStateException("Folder 42 found a local message without an ID");
+                            }
+                            localHistory.add(message);
                         } finally {
                             data.reuse();
                         }
                     }
+                    historyReadSucceeded = true;
                 } catch (Throwable error) {
                     FileLog.e(error);
                     localHistory.clear();
@@ -4588,6 +4613,11 @@ public class MessagesStorage extends BaseController {
                     if (historyCursor != null) {
                         historyCursor.dispose();
                     }
+                }
+
+                if (!historyReadSucceeded) {
+                    abortDialogDeletionAfterFolder42Capture(did, true);
+                    return;
                 }
 
                 if (!localHistory.isEmpty()) {
@@ -4620,14 +4650,20 @@ public class MessagesStorage extends BaseController {
                     try {
                         // Keep a complete local copy, including incoming and outgoing messages.
                         // Existing full copies are merged so an earlier clear does not vanish.
-                        Folder42ArchiveManager.saveFullConversation(
+                        Folder42ArchiveManager.saveFullConversationWithResult(
                                 currentAccount, did, archiveTitle, archiveChatType,
-                                localHistory, false,
-                                () -> continueDialogDeletionAfterFolder42Capture(did, messagesOnly));
+                                localHistory, false, saved -> {
+                                    if (saved) {
+                                        continueDialogDeletionAfterFolder42Capture(did, messagesOnly);
+                                    } else {
+                                        abortDialogDeletionAfterFolder42Capture(did, true);
+                                    }
+                                });
                         return;
                     } catch (Throwable error) {
-                        folder42PendingDialogCaptures.remove(did);
                         FileLog.e(error);
+                        abortDialogDeletionAfterFolder42Capture(did, true);
+                        return;
                     }
                 }
             }
