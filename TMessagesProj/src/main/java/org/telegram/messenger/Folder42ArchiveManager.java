@@ -684,6 +684,17 @@ public final class Folder42ArchiveManager {
     private static CompletableFuture<Void> scheduleFullConversationMedia(
             int account, long dialogId, String chatId, List<TLRPC.Message> messages, int archiveType) {
         CompletableFuture<Void> result = new CompletableFuture<>();
+        // Reserve one task for the entire multi-batch operation. This prevents clear/delete/backup
+        // operations from mistaking the short gap between batches for a fully idle archive.
+        synchronized (mediaTaskLock) {
+            activeMediaTasks++;
+        }
+        result.whenComplete((ignored, error) -> {
+            synchronized (mediaTaskLock) {
+                activeMediaTasks--;
+                mediaTaskLock.notifyAll();
+            }
+        });
         try {
             scheduleFullConversationMediaBatch(
                     account, dialogId, chatId, messages, archiveType, 0, result);
@@ -727,7 +738,7 @@ public final class Folder42ArchiveManager {
                 FileLog.e(batchError);
                 result.completeExceptionally(batchError);
             }
-        }, executor);
+        }, mediaExecutor);
     }
 
     /**
