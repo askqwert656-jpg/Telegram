@@ -86,6 +86,11 @@ public class MessagesStorage extends BaseController {
     private final AtomicLong lastTaskId = new AtomicLong(System.currentTimeMillis());
     private final SparseArray<ArrayList<Runnable>> tasks = new SparseArray<>();
 
+    // Full-history deletion snapshots run asynchronously on Folder 42's own queues.
+    // Keep subsequent clear/delete operations for the same dialog behind that snapshot.
+    private final HashSet<Long> folder42PendingDialogCaptures = new HashSet<>();
+    private final HashMap<Long, ArrayList<Integer>> folder42QueuedDialogDeletes = new HashMap<>();
+
     private int lastDateValue = 0;
     private int lastPtsValue = 0;
     private int lastQtsValue = 0;
@@ -4519,8 +4524,116 @@ public class MessagesStorage extends BaseController {
     }
 
     public void deleteDialog(long did, int messagesOnly) {
+        storageQueue.postRunnable(() -> deleteDialogInternal(did, messagesOnly, true));
+    }
+
+    private void continueDialogDeletionAfterFolder42Capture(long did, int messagesOnly) {
         storageQueue.postRunnable(() -> {
-            SQLiteCursor cursor = null;
+            folder42PendingDialogCaptures.remove(did);
+            ArrayList<Integer> queuedModes = folder42QueuedDialogDeletes.remove(did);
+            deleteDialogInternal(did, messagesOnly, false);
+            if (queuedModes != null) {
+                for (Integer queuedMode : queuedModes) {
+                    if (queuedMode != null) {
+                        deleteDialogInternal(did, queuedMode, false);
+                    }
+                }
+            }
+        });
+    }
+
+    private void deleteDialogInternal(long did, int messagesOnly, boolean archiveBeforeDelete) {
+        if (archiveBeforeDelete && did != 0 && (messagesOnly == 0 || messagesOnly == 1)) {
+            boolean secretDialog = DialogObject.isEncryptedDialog(did);
+            boolean trackedDialog = secretDialog || isFolder42DialogTracked(did);
+            boolean standardArchived = !secretDialog && isFolder42DialogInStandardArchive(did);
+            if (trackedDialog && !standardArchived) {
+                if (folder42PendingDialogCaptures.contains(did)) {
+                    ArrayList<Integer> queuedModes = folder42QueuedDialogDeletes.get(did);
+                    if (queuedModes == null) {
+                        queuedModes = new ArrayList<>();
+                        folder42QueuedDialogDeletes.put(did, queuedModes);
+                    }
+                    queuedModes.add(messagesOnly);
+                    return;
+                }
+
+                ArrayList<TLRPC.Message> localHistory = new ArrayList<>();
+                SQLiteCursor historyCursor = null;
+                try {
+                    historyCursor = database.queryFinalized(
+                            "SELECT data, mid FROM messages_v2 WHERE uid = " + did);
+                    while (historyCursor.next()) {
+                        NativeByteBuffer data = historyCursor.byteBufferValue(0);
+                        if (data == null) continue;
+                        try {
+                            TLRPC.Message message = TLRPC.Message.TLdeserialize(
+                                    data, data.readInt32(false), false);
+                            if (message != null) {
+                                message.readAttachPath(data, getUserConfig().getClientUserId());
+                                message.dialog_id = did;
+                                message.id = historyCursor.intValue(1);
+                                if (message.id != 0) {
+                                    localHistory.add(message);
+                                }
+                            }
+                        } finally {
+                            data.reuse();
+                        }
+                    }
+                } catch (Throwable error) {
+                    FileLog.e(error);
+                    localHistory.clear();
+                } finally {
+                    if (historyCursor != null) {
+                        historyCursor.dispose();
+                    }
+                }
+
+                if (!localHistory.isEmpty()) {
+                    String archiveTitle = "";
+                    int archiveChatType = 0;
+                    if (secretDialog) {
+                        TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(
+                                DialogObject.getEncryptedChatId(did));
+                        if (encryptedChat != null) {
+                            TLRPC.User user = getMessagesController().getUser(encryptedChat.user_id);
+                            if (user != null) {
+                                archiveTitle = UserObject.getUserName(user);
+                            }
+                        }
+                        archiveChatType = 3;
+                    } else if (did > 0) {
+                        TLRPC.User user = getMessagesController().getUser(did);
+                        if (user != null) {
+                            archiveTitle = UserObject.getUserName(user);
+                        }
+                    } else {
+                        TLRPC.Chat chat = getMessagesController().getChat(-did);
+                        if (chat != null) {
+                            archiveTitle = chat.title;
+                            archiveChatType = chat.broadcast ? 2 : 1;
+                        }
+                    }
+
+                    folder42PendingDialogCaptures.add(did);
+                    try {
+                        // Keep a complete local copy, including incoming and outgoing messages.
+                        // Existing full copies are merged so an earlier clear does not vanish.
+                        Folder42ArchiveManager.saveFullConversation(
+                                currentAccount, did, archiveTitle, archiveChatType,
+                                localHistory, false,
+                                () -> continueDialogDeletionAfterFolder42Capture(did, messagesOnly));
+                        return;
+                    } catch (Throwable error) {
+                        folder42PendingDialogCaptures.remove(did);
+                        FileLog.e(error);
+                    }
+                }
+            }
+        }
+
+        SQLiteCursor cursor = null;
             SQLiteCursor cursor2 = null;
             SQLitePreparedStatement state5 = null;
             SQLitePreparedStatement state6 = null;
