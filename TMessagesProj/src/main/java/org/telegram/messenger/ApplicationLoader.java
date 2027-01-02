@@ -264,14 +264,9 @@ public class ApplicationLoader extends Application {
             }
         }
 
-        // Replay FCM delete events once, then recover interrupted media copies
-        // for every active account (not only the currently selected one).
+        // Replay FCM delete events and interrupted media copies from the previous process.
         Folder42ArchiveManager.replayPendingDeleteEvents();
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (UserConfig.getInstance(a).isClientActivated()) {
-                Folder42ArchiveManager.resumePendingMediaArchives(a);
-            }
-        }
+        Folder42ArchiveManager.resumePendingMediaArchives(UserConfig.selectedAccount);
 
         ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
         app.initPushServices();

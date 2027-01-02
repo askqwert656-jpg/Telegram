@@ -64,7 +64,9 @@ public interface Folder42Dao {
     @Query("UPDATE folder42_messages SET text = :text, edited_at = :editedAt WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = 0")
     int updateMessageText(String chatId, long messageId, String text, long editedAt);
 
-    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = :archiveType AND (media_metadata IS NULL OR media_metadata LIKE '%|not_downloaded%' OR media_metadata LIKE '%|not_saved%' OR media_metadata LIKE '%|not_supported%')")
+    // A new verified media copy may replace a stale/broken file reference.
+    // Preserve an explicit user clear so background retries never restore removed media.
+    @Query("UPDATE folder42_messages SET media_metadata = :mediaMetadata WHERE chat_id = :chatId AND message_id = :messageId AND archive_type = :archiveType AND (media_metadata IS NULL OR media_metadata NOT LIKE '%|cleared')")
     int updateMessageMedia(String chatId, long messageId, int archiveType, String mediaMetadata);
 
     @Query("SELECT COUNT(*) FROM folder42_messages WHERE media_metadata = :mediaMetadata")
