@@ -641,6 +641,9 @@ public class TranscribeButton {
     // Concurrent collections keep drawing/state checks safe across both threads.
     private static final ConcurrentHashMap<Long, MessageObject> transcribeOperationsById = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, MessageObject> transcribeOperationsByDialogPosition = new ConcurrentHashMap<>();
+    // User intent is tracked separately from the network request: closing the panel must not
+    // discard a useful server result, but a late response must never reopen the panel.
+    private static final ConcurrentHashMap<String, Boolean> transcriptionPanelOpenRequests = new ConcurrentHashMap<>();
     private static final CopyOnWriteArrayList<String> videoTranscriptionsOpen = new CopyOnWriteArrayList<>();
     private static volatile boolean videoTranscriptionsInitialized;
 
@@ -663,6 +666,12 @@ public class TranscribeButton {
         }
     }
 
+    private static void closeVideoTranscription(MessageObject messageObject) {
+        if (messageObject != null) {
+            videoTranscriptionsOpen.remove(reqInfoKey(messageObject));
+        }
+    }
+
     public static boolean isTranscribing(MessageObject messageObject) {
         if (messageObject == null || messageObject.messageOwner == null) {
             return false;
@@ -681,6 +690,7 @@ public class TranscribeButton {
         TLRPC.InputPeer peer = MessagesController.getInstance(account).getInputPeer(messageObject.messageOwner.peer_id);
         long dialogId = DialogObject.getPeerDialogId(peer);
         int messageId = messageObject.messageOwner.id;
+        final String requestKey = reqInfoKey(messageObject);
         if (open) {
             if (messageObject.messageOwner.voiceTranscription != null && messageObject.messageOwner.voiceTranscriptionFinal) {
                 TranscribeButton.openVideoTranscription(messageObject);
@@ -693,10 +703,16 @@ public class TranscribeButton {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("sending Transcription request, msg_id=" + messageId + " dialog_id=" + dialogId);
                 }
+                // Mark the user intent before checking the in-flight request. Reopening a
+                // hidden pending transcription reuses its request instead of sending a duplicate.
+                transcriptionPanelOpenRequests.put(requestKey, Boolean.TRUE);
+                MessageObject existingRequest = transcribeOperationsByDialogPosition.putIfAbsent(requestKey, messageObject);
+                if (existingRequest != null) {
+                    return;
+                }
                 TLRPC.TL_messages_transcribeAudio req = new TLRPC.TL_messages_transcribeAudio();
                 req.peer = peer;
                 req.msg_id = messageId;
-                transcribeOperationsByDialogPosition.put(reqInfoKey(messageObject), messageObject);
                 int flags = 0;
                 if (!UserConfig.getInstance(account).isPremium()) {
                     flags |= ConnectionsManager.RequestFlagDoNotWaitFloodWait;
@@ -730,7 +746,11 @@ public class TranscribeButton {
                                 MessagesController.getInstance(account).updateTranscribeAudioTrialCurrentNumber(0);
                                 MessagesController.getInstance(account).updateTranscribeAudioTrialCooldownUntil(ConnectionsManager.getInstance(account).getCurrentTime() + Utilities.parseInt(err.text));
                                 AndroidUtilities.runOnUIThread(() -> {
-                                    transcribeOperationsByDialogPosition.remove(reqInfoKey(messageObject));
+                                    transcriptionPanelOpenRequests.remove(requestKey);
+                                    transcribeOperationsByDialogPosition.remove(requestKey, messageObject);
+                                    messageObject.messageOwner.voiceTranscriptionOpen = false;
+                                    closeVideoTranscription(messageObject);
+                                    MessagesStorage.getInstance(account).updateMessageVoiceTranscriptionOpen(dialogId, messageId, messageObject.messageOwner);
                                     if (delegate != null) {
                                         delegate.needShowPremiumBulletin(3);
                                     }
@@ -747,8 +767,10 @@ public class TranscribeButton {
                             FileLog.d("Transcription request failed: " + (err == null ? "unknown response" : err.text));
                         }
                         AndroidUtilities.runOnUIThread(() -> {
-                            transcribeOperationsByDialogPosition.remove(reqInfoKey(messageObject));
+                            transcriptionPanelOpenRequests.remove(requestKey);
+                            transcribeOperationsByDialogPosition.remove(requestKey, messageObject);
                             messageObject.messageOwner.voiceTranscriptionOpen = false;
+                            closeVideoTranscription(messageObject);
                             MessagesStorage.getInstance(account).updateMessageVoiceTranscriptionOpen(dialogId, messageId, messageObject.messageOwner);
                             NotificationCenter.getInstance(account).postNotificationName(
                                     NotificationCenter.voiceTranscriptionUpdate, messageObject, null, null, (Boolean) false, null);
@@ -758,8 +780,13 @@ public class TranscribeButton {
                     final String finalText = text;
                     final long finalId = id;
                     final long duration = SystemClock.elapsedRealtime() - start;
-                    TranscribeButton.openVideoTranscription(messageObject);
-                    messageObject.messageOwner.voiceTranscriptionOpen = true;
+                    boolean keepPanelOpen = transcriptionPanelOpenRequests.containsKey(requestKey);
+                    messageObject.messageOwner.voiceTranscriptionOpen = keepPanelOpen;
+                    if (keepPanelOpen) {
+                        TranscribeButton.openVideoTranscription(messageObject);
+                    } else {
+                        closeVideoTranscription(messageObject);
+                    }
                     messageObject.messageOwner.voiceTranscriptionFinal = isFinal;
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("Transcription request sent, received final=" + isFinal + " id=" + finalId + " text=" + finalText);
@@ -772,7 +799,10 @@ public class TranscribeButton {
                 }, flags);
             }
         } else {
-            transcribeOperationsByDialogPosition.remove(reqInfoKey(messageObject));
+            // The request remains in-flight so reopening it reuses the same server operation.
+            // Only the panel intent changes; the eventual result is still stored locally.
+            transcriptionPanelOpenRequests.remove(requestKey);
+            closeVideoTranscription(messageObject);
             messageObject.messageOwner.voiceTranscriptionOpen = false;
             MessagesStorage.getInstance(account).updateMessageVoiceTranscriptionOpen(dialogId, messageId, messageObject.messageOwner);
             AndroidUtilities.runOnUIThread(() -> {
@@ -792,13 +822,21 @@ public class TranscribeButton {
                 return false;
             }
             final MessageObject finalMessageObject = messageObject;
+            String requestKey = reqInfoKey(messageObject);
+            boolean keepPanelOpen = transcriptionPanelOpenRequests.remove(requestKey) != null;
             if (transcribeOperationsByDialogPosition != null) {
-                transcribeOperationsByDialogPosition.remove(reqInfoKey(messageObject));
+                transcribeOperationsByDialogPosition.remove(requestKey, messageObject);
+            }
+            messageObject.messageOwner.voiceTranscriptionOpen = keepPanelOpen;
+            if (keepPanelOpen) {
+                openVideoTranscription(messageObject);
+            } else {
+                closeVideoTranscription(messageObject);
             }
             messageObject.messageOwner.voiceTranscriptionFinal = true;
             MessagesStorage.getInstance(messageObject.currentAccount).updateMessageVoiceTranscription(messageObject.getDialogId(), messageObject.getId(), text, messageObject.messageOwner);
             AndroidUtilities.runOnUIThread(() -> {
-                NotificationCenter.getInstance(finalMessageObject.currentAccount).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, finalMessageObject, (Long) transcription_id, (String) text, (Boolean) true, (Boolean) true);
+                NotificationCenter.getInstance(finalMessageObject.currentAccount).postNotificationName(NotificationCenter.voiceTranscriptionUpdate, finalMessageObject, (Long) transcription_id, (String) text, (Boolean) keepPanelOpen, (Boolean) true);
             });
             return true;
         } catch (Exception ignore) {}
