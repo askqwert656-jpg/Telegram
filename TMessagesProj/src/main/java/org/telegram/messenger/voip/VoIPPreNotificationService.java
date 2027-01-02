@@ -421,15 +421,30 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             pendingVoIP = intent;
             pendingCall = call;
 
-            final NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            Notification notification = makeNotification(context, account, user_id, call.id, video);
-            if (notification != null) {
-                nm.notify(VoIPService.ID_INCOMING_CALL_PRENOTIFICATION, notification);
-                FileLog.pushDiagnostic("incoming call notification submitted to Android");
-            } else {
-                FileLog.pushDiagnostic("incoming call notification was not built; ringtone fallback will continue");
+            try {
+                final NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                Notification notification = makeNotification(context, account, user_id, call.id, video);
+                if (notification != null) {
+                    nm.notify(VoIPService.ID_INCOMING_CALL_PRENOTIFICATION, notification);
+                    FileLog.pushDiagnostic("incoming call notification submitted to Android");
+                } else {
+                    FileLog.pushDiagnostic("incoming call notification was not built; ringtone fallback will continue");
+                }
+            } catch (Throwable notificationError) {
+                // Android may reject notification posting when app notifications are
+                // disabled. Do not let that prevent the separate ringtone fallback.
+                FileLog.pushDiagnostic("incoming call notification failed; attempting ringtone fallback: " +
+                        notificationError.getClass().getSimpleName());
+                FileLog.e(notificationError);
+            } finally {
+                try {
+                    startRinging(context, account, user_id);
+                } catch (Throwable ringingError) {
+                    FileLog.pushDiagnostic("incoming call ringtone fallback failed: " +
+                            ringingError.getClass().getSimpleName());
+                    FileLog.e(ringingError);
+                }
             }
-            startRinging(context, account, user_id);
         });
     }
 
