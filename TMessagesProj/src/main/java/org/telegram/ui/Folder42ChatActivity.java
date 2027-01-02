@@ -77,6 +77,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     private TextView fullCopyTab;
     private TextView profileButton;
     private boolean showingFullCopy;
+    private boolean userSelectedTab;
     private boolean languageObserverAdded;
     private MediaPlayer audioPlayer;
     private AlertDialog activeVideoDialog;
@@ -143,6 +144,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         eventsTab.setGravity(Gravity.CENTER);
         eventsTab.setTextSize(13);
         eventsTab.setOnClickListener(v -> {
+            userSelectedTab = true;
             showingFullCopy = false;
             updateTabs();
             loadMessages();
@@ -152,6 +154,7 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
         fullCopyTab.setGravity(Gravity.CENTER);
         fullCopyTab.setTextSize(13);
         fullCopyTab.setOnClickListener(v -> {
+            userSelectedTab = true;
             showingFullCopy = true;
             updateTabs();
             loadMessages();
@@ -211,8 +214,19 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
     private void loadMessages() {
         databaseExecutor.execute(() -> {
             Folder42Dao dao = Folder42Database.getInstance(getParentActivity()).folder42Dao();
-            List<ArchivedMessageEntity> result = showingFullCopy ? dao.getFullMessages(chatId) : dao.getMessages(chatId);
+            List<ArchivedMessageEntity> eventMessages = dao.getMessages(chatId);
+            List<ArchivedMessageEntity> fullCopyMessages = dao.getFullMessages(chatId);
+            // A full-chat deletion may leave one event marker (usually the last message)
+            // while the real conversation is stored in the Full Copy tab. Show that copy
+            // by default on first open so the archive cannot appear to contain one message.
+            if (!userSelectedTab && !showingFullCopy &&
+                    fullCopyMessages != null && fullCopyMessages.size() > 1 &&
+                    (eventMessages == null || eventMessages.size() <= 1)) {
+                showingFullCopy = true;
+            }
+            List<ArchivedMessageEntity> result = showingFullCopy ? fullCopyMessages : eventMessages;
             AndroidUtilities.runOnUIThread(() -> {
+                updateTabs();
                 if (adapter == null || fragmentView == null) return;
                 messages.clear();
                 if (result != null) messages.addAll(result);
