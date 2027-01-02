@@ -4774,7 +4774,6 @@ public class MessagesStorage extends BaseController {
                     state6.dispose();
                 }
             }
-        });
     }
 
     public void onDeleteQueryComplete(long did) {
