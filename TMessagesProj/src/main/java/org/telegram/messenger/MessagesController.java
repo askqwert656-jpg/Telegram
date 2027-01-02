@@ -20651,7 +20651,9 @@ public class MessagesController extends BaseController implements NotificationCe
                             voipDebug.done(p.id, p.need_debug);
                         }
                         if (call instanceof TL_phone.phoneCallRequested) {
+                            FileLog.pushDiagnostic("incoming private call update received; sdk=" + Build.VERSION.SDK_INT);
                             if (call.date + callRingTimeout / 1000 < getConnectionsManager().getCurrentTime()) {
+                                FileLog.pushDiagnostic("incoming private call ignored because its ring timeout already elapsed");
                                 if (BuildVars.LOGS_ENABLED) {
                                     FileLog.d("ignoring too old call");
                                 }
@@ -20661,6 +20663,7 @@ public class MessagesController extends BaseController implements NotificationCe
                             if (!NotificationManagerCompat.from(ApplicationLoader.applicationContext).areNotificationsEnabled()) {
                                 notificationsDisabled = true;
                                 if (ApplicationLoader.mainInterfacePaused || !ApplicationLoader.isScreenOn) {
+                                    FileLog.pushDiagnostic("incoming private call not started because system notifications are disabled while app is backgrounded");
                                     if (BuildVars.LOGS_ENABLED) {
                                         FileLog.d("Ignoring incoming call because notifications are disabled in system");
                                     }
@@ -20688,6 +20691,7 @@ public class MessagesController extends BaseController implements NotificationCe
 //                                continue;
 //                            }
                             if (svc != null || VoIPService.callIShouldHavePutIntoIntent != null || !callStateIsIdle) {
+                                FileLog.pushDiagnostic("incoming private call auto-declined because another call or telephony call is active");
                                 if (svc != null && svc.getAccount() != currentAccount && svc.getUser() != null && svc.getUser().id == getUserConfig().getClientUserId()) {
                                     // calling from the same device, don't discard
                                     continue;
@@ -20713,6 +20717,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 FileLog.d("Starting service for call " + call.id);
                             }
                             VoIPService.callIShouldHavePutIntoIntent = call;
+                            FileLog.pushDiagnostic("incoming private call accepted for local handoff; notificationsDisabled=" + notificationsDisabled);
                             FileLog.e("set VoIPService.callIShouldHavePutIntoIntent = " + call);
                             Intent intent = new Intent(ApplicationLoader.applicationContext, VoIPService.class);
                             intent.putExtra("is_outgoing", false);

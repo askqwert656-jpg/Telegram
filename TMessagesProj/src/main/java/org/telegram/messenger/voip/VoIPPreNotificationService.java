@@ -1,7 +1,6 @@
 package org.telegram.messenger.voip;
 
 import android.Manifest;
-import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -402,9 +401,11 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
         }
 
         if (pendingCall != null && pendingCall.id == call.id) {
+            FileLog.pushDiagnostic("duplicate incoming call notification request ignored");
             return;
         }
 
+        FileLog.pushDiagnostic("incoming call pre-notification pipeline started; sdk=" + Build.VERSION.SDK_INT);
         dismiss(context, false);
 
         pendingVoIP = intent;
@@ -421,7 +422,13 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             pendingCall = call;
 
             final NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-            nm.notify(VoIPService.ID_INCOMING_CALL_PRENOTIFICATION, makeNotification(context, account, user_id, call.id, video));
+            Notification notification = makeNotification(context, account, user_id, call.id, video);
+            if (notification != null) {
+                nm.notify(VoIPService.ID_INCOMING_CALL_PRENOTIFICATION, notification);
+                FileLog.pushDiagnostic("incoming call notification submitted to Android");
+            } else {
+                FileLog.pushDiagnostic("incoming call notification was not built; ringtone fallback will continue");
+            }
             startRinging(context, account, user_id);
         });
     }
@@ -438,18 +445,11 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             }
             return;
         }
-        if (Build.VERSION.SDK_INT >= 19 && XiaomiUtilities.isMIUI() && !XiaomiUtilities.isCustomPermissionGranted(XiaomiUtilities.OP_SHOW_WHEN_LOCKED)) {
-            if (((KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE)).inKeyguardRestrictedInputMode()) {
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.e("MIUI: no permission to show when locked but the screen is locked. ¯\\_(ツ)_/¯");
-                }
-                pendingVoIP = null;
-                pendingCall = null;
-                if (currentState != null) {
-                    currentState.destroy();
-                }
-                return;
-            }
+        if (Build.VERSION.SDK_INT >= 19 && XiaomiUtilities.isMIUI() &&
+                !XiaomiUtilities.isCustomPermissionGranted(XiaomiUtilities.OP_SHOW_WHEN_LOCKED)) {
+            // This permission controls whether an activity can cover MIUI's lock screen.
+            // It must not cancel the call itself: keep the call notification and ringtone path.
+            FileLog.pushDiagnostic("incoming call: MIUI lock-screen overlay permission unavailable; continuing with notification fallback");
         }
         final TL_phone.receivedCall req = new TL_phone.receivedCall();
         req.peer = new TLRPC.TL_inputPhoneCall();
@@ -460,6 +460,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
                 FileLog.w("(VoIPPreNotification) receivedCall response = " + response);
             }
             if (error != null) {
+                FileLog.pushDiagnostic("incoming private call acknowledgement failed: " + error.text);
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("error on receivedCall: " + error);
                 }
@@ -470,6 +471,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
                 }
                 dismiss(context, false);
             } else if (whenAcknowledged != null) {
+                FileLog.pushDiagnostic("incoming private call acknowledged by server; ringing path may start");
                 whenAcknowledged.run();
             }
         }), ConnectionsManager.RequestFlagFailOnServerErrors);
