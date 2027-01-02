@@ -244,10 +244,10 @@ public class Folder42ChatActivity extends BaseFragment implements NotificationCe
                         }
                     }
                 } else if (showingFullCopy && messageList != null && !messages.isEmpty()) {
-                    final int lastPosition = messages.size() - 1;
+                    // Full-copy history is ordered newest first; open at the latest message.
                     messageList.post(() -> {
-                        if (messageList != null && adapter != null && lastPosition < adapter.getItemCount()) {
-                            messageList.scrollToPosition(lastPosition);
+                        if (messageList != null && adapter != null && adapter.getItemCount() > 0) {
+                            messageList.scrollToPosition(0);
                         }
                     });
                 }
